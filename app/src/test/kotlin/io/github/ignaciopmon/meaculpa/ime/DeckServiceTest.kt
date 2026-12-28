@@ -114,6 +114,29 @@ class DeckServiceTest {
         assertFalse(service.onEvaluateFullscreenMode())
     }
 
+    @Test fun `lo aprendido se pasa al tamano nuevo de las teclas y vuelve`() {
+        val brain = Brain.get(service)
+        val profile = brain.portrait
+        brain.forget()
+        assertTrue("ancho ${profile.keyWidth}", profile.keyWidth in 38f..42f)
+        val full = profile.keyWidth to profile.keyHeight
+        val key = io.github.ignaciopmon.meaculpa.core.Layouts.of(io.github.ignaciopmon.meaculpa.core.Page.LETTERS, false).keyFor('a')!!
+        repeat(30) { profile.model.learn(key, key.cx + 0.2f, key.cy + 0.1f, 1f) }
+        fun shift() = profile.model.stats.getValue("a").let { it.x to it.y }
+        val before = shift()
+        settings.hand = Hand.RIGHT
+        pass(600)
+        assertTrue("a una mano ${profile.keyWidth}", profile.keyWidth < full.first - 3)
+        // El mismo desvío en milímetros es una parte mayor de una tecla más estrecha.
+        assertEquals(before.first * full.first / profile.keyWidth, shift().first, 1e-3)
+        settings.hand = Hand.BOTH
+        pass(600)
+        assertEquals(full.first, profile.keyWidth, 0.1f)
+        assertEquals(before.first, shift().first, 1e-3)
+        assertEquals(before.second, shift().second, 1e-3)
+        brain.forget()
+    }
+
     @Test fun `una mano y flotante se excluyen`() {
         service.run(Shortcut.ONE_HANDED)
         checkDocked()

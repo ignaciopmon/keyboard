@@ -12,6 +12,7 @@ import io.github.ignaciopmon.meaculpa.core.FieldTraits
 import io.github.ignaciopmon.meaculpa.core.Page
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertNotNull
+import org.junit.Assert.assertFalse
 import org.junit.Assert.assertTrue
 import org.junit.Before
 import org.junit.Test
@@ -111,6 +112,15 @@ class KeyboardUiTest : KeyboardController.Host {
         picture("sugerencias")
         type("o ")
         assertEquals("mañana voy a tu casa murciélago ", field.text)
+    }
+
+    @Test fun `una sugerencia quitada no vuelve hasta que se escribe`() {
+        type("teclad")
+        assertTrue("teclado" in deck.strip.suggestions.words)
+        controller.hide("teclado")
+        assertFalse("${deck.strip.suggestions.words}", "teclado" in deck.strip.suggestions.words)
+        type("o teclado teclado teclad")
+        assertTrue("${deck.strip.suggestions.words}", "teclado" in deck.strip.suggestions.words)
     }
 
     @Test fun `una errata corregida se confiesa y mueve la tecla`() {
