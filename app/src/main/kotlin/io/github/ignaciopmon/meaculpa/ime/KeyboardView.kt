@@ -258,12 +258,14 @@ class KeyboardView(context: Context, palette: Palette) : View(context) {
             KeyKind.CHAR -> when {
                 key.id == "," && emojiOnComma -> {
                     painter.icon(canvas, R.drawable.ic_emoji, painted.cx, painted.bounds.top + painter.unitY * 0.255f, painter.unitY * 0.19f, ink)
-                    painter.text(canvas, key.label, painted.cx, painted.cy + painter.unitY * 0.16f, size, ink)
+                    painter.text(canvas, key.label, painted.cx, painted.cy + painter.unitY * LOW, size, ink)
                 }
+                // A la altura de la coma, que con la carita encima está más abajo.
+                key.id == "." && emojiOnComma -> painter.text(canvas, key.label, painted.cx, painted.cy + painter.unitY * LOW, size, ink)
                 key.char?.isLetterOrDigit() == true || key.width > 1f -> {
                     painter.letter(canvas, cased(key.label), painted.cx, painted.cy - density, size, ink)
                     key.hint?.let {
-                        painter.letter(canvas, it, painted.bounds.right - 5.5f * density, painted.bounds.top + painter.unitY * 0.115f, size * 0.44f, p.muted)
+                        painter.letter(canvas, it, painted.bounds.right - 5.5f * density, painted.bounds.top + painter.unitY * 0.115f, size * 0.44f, p.muted, painter.medium)
                     }
                 }
                 else -> painter.text(canvas, key.label, painted.cx, painted.cy, size, ink)
@@ -523,6 +525,8 @@ class KeyboardView(context: Context, palette: Palette) : View(context) {
         private const val LONG_PRESS_MS = 330L
         private const val FOOTPRINT_MS = 420L
         private const val CONFESSION_MS = 1300L
+        /** Lo que baja la coma para dejar sitio a la carita. */
+        private const val LOW = 0.085f
         private val SETTLE = PathInterpolator(0.2f, 0.9f, 0.25f, 1f)
 
         /** Mayúscula de una tecla; la ß y los ordinales se quedan como están. */
