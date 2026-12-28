@@ -14,11 +14,15 @@ import android.view.inputmethod.BaseInputConnection
 import android.view.inputmethod.EditorInfo
 import android.view.inputmethod.InputConnection
 import android.widget.TextView
+import io.github.ignaciopmon.meaculpa.core.GlideBench
+import io.github.ignaciopmon.meaculpa.core.RealStroke
+import java.io.File
 import java.time.Duration
 import org.junit.After
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
 import org.junit.Assert.assertTrue
+import org.junit.Assume.assumeTrue
 import org.junit.Before
 import org.junit.Test
 import org.junit.runner.RunWith
@@ -223,6 +227,58 @@ class GlideServiceTest {
             fingers.slide("mundo"); pass(50)
             assertEquals(name, "$before mundo", text.toString())
         }
+    }
+
+    @Test fun `con el lector de verdad`() {
+        GlideEngine.current = GlideEngine()
+        fun slide(phrase: String) = phrase.split(' ').forEach { fingers.slide(it) }
+        slide("mañana vamos al cine con los niños"); expect("Mañana vamos al cine con los niños")
+        fingers.tap("."); slide("también hay que comprar pan"); expect("Mañana vamos al cine con los niños. También hay que comprar pan")
+        assertTrue("aprende por dónde pasa el dedo", Brain.get(activity).profile(false).strokes.stats.size > 10)
+        // De la tira se coge otra que se traza casi igual.
+        focus(PLAIN, clear = true)
+        slide("esta"); pass(20)
+        val other = deck.strip.suggestions.words.first { it != text.toString() }
+        deck.strip.listener!!.onPick(other); expect("$other ")
+        fingers.slide("casa"); expect("$other casa")
+        // Con la fila de números las letras están una fila más abajo.
+        service.settings.numberRow = true; pass(50)
+        focus(PLAIN, clear = true)
+        slide("gracias por todo"); expect("Gracias por todo")
+    }
+
+    /**
+     * Frases enteras de personas de verdad (las de GlideBench, que no van en el repositorio), con los toques
+     * de las palabras de una letra. Se lanza a mano con -Dtrazos=carpeta [-Dfrases=N].
+     */
+    @Test fun `frases de personas de verdad`() {
+        assumeTrue(System.getProperty("trazos") != null)
+        GlideEngine.current = GlideEngine()
+        val known = Brain.get(activity).sources
+        val phrases = ArrayList<ArrayList<RealStroke>>()
+        for (s in File(System.getProperty("trazos"), "es-ajuste.tsv").readLines().map(GlideBench::parse)) {
+            if (s.before.isEmpty()) phrases += arrayListOf(s)
+            else phrases.lastOrNull()?.takeIf { p -> p[0].person == s.person && p.joinToString(" ") { it.word } == s.before }?.add(s)
+        }
+        var words = 0
+        var good = 0
+        val wrong = ArrayList<String>()
+        for (phrase in phrases.filter { it.size >= 5 }.take(Integer.getInteger("frases", 30))) {
+            focus(PLAIN, clear = true)
+            for (s in phrase) { fingers.follow(s.trail); pass(300) }
+            pass(50)
+            val meant = phrase.map { it.word }
+            val got = text.split(' ')
+            assertTrue("«$text»", Regex("[\\p{Lu}\\d][\\p{L}\\d']*( [\\p{L}\\d']+)*").matches(text))
+            if (got.size != meant.size) { wrong += "${meant.joinToString(" ")} → $text"; continue }
+            for ((i, word) in meant.withIndex()) {
+                if (known.none { it.frequency(word.lowercase()) >= 0 }) continue
+                words++
+                if (got[i].equals(word, true)) good++ else wrong += "${meant.take(i).takeLast(3).joinToString(" ")} [$word] → ${got[i]}"
+            }
+        }
+        println("$good de $words palabras; ${wrong.size} fallos:\n${wrong.joinToString("\n")}")
+        assertTrue("$good de $words", good > 0.9 * words)
     }
 
     private companion object { const val PLAIN = InputType.TYPE_CLASS_TEXT or InputType.TYPE_TEXT_FLAG_CAP_SENTENCES }

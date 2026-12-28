@@ -183,6 +183,20 @@ class GlideUiTest : KeyboardController.Host {
         expect("Casa casa")
     }
 
+    @Test fun `quien se piensa la palabra con el dedo puesto tambien desliza`() {
+        fingers.press(fingers.at("c")); fingers.pass(700)
+        for (id in "asa") fingers.move(fingers.at("$id"))
+        fingers.lift()
+        expect("Casa")
+        // Elegir una variante sigue siendo elegirla, aunque el dedo se pase un poco o baje.
+        fingers.tap(" ")
+        fingers.press(fingers.at("a")); fingers.pass(400); fingers.move(fingers.at("a", 1f, 0.8f)); fingers.lift()
+        expect("Casa à")
+        fingers.tap(" ")
+        fingers.press(fingers.at("c")); fingers.pass(400); fingers.move(fingers.at("c", -1.2f)); fingers.lift()
+        expect("Casa à ç")
+    }
+
     @Test fun `lo que no se lee`() {
         // Cortísimo: era un toque.
         fingers.press(fingers.at("p")); fingers.move(fingers.at("p", -0.8f)); fingers.lift(); fingers.pass(50)
@@ -313,6 +327,21 @@ class GlideUiTest : KeyboardController.Host {
         expect("Hola c")
         fingers.press(fingers.at("<")); fingers.pass(3000); fingers.lift()
         expect("")
+    }
+
+    @Test fun `empezar la eme en el borde de borrar no se lleva lo escrito`() {
+        fun late(vararg way: String) { fingers.press(fingers.at("m", 0.6f)); for (id in way) fingers.move(fingers.at(id)); fingers.lift(); fingers.pass(40) }
+        fun bat() = late("u", "r", "c", "i", "e", "l", "a", "g", "o")
+        fingers.tap("uno dos,"); bat()
+        expect("Uno dos, murciélago")
+        bat()
+        expect("Uno dos, murciélago murciélago")
+        // Si no se lee nada, todo queda como estaba.
+        late("i")
+        expect("Uno dos, murciélago murciélago")
+        // Sin salir de su fila sí es borrar.
+        late("n")
+        expect("Uno dos, ")
     }
 
     @Test fun `deslizar desde borrar`() {
