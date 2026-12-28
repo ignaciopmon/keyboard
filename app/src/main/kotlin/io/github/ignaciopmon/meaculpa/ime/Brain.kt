@@ -94,9 +94,14 @@ class Brain private constructor(private val context: Context) {
         private set
     private val personalWords = HashMap<String, Int>()
     private val rejected = HashSet<String>()
+    private val banned = HashSet<String>()
 
     /** Palabras cuya corrección se deshizo: no se vuelven a tocar. */
     val untouchable: Set<String> get() = rejected
+
+    /** Lo que no se propone nunca: las groserías y lo que se ha quitado de las sugerencias. */
+    val unwanted: Set<String> get() = if (banned.isEmpty()) rude else rude + banned
+    val hidden: Set<String> get() = banned
     private var personal: Dictionary? = null
     private var personalReady = false
     private val listeners = LinkedHashSet<() -> Unit>()
@@ -208,6 +213,7 @@ class Brain private constructor(private val context: Context) {
             for (word in words.keys()) words.getInt(word).let { if (it >= KEEP_AFTER) personalWords[word] = it }
             val list = json.getJSONArray("untouchable")
             for (i in 0 until list.length()) rejected += list.getString(i)
+            json.optJSONArray("hidden")?.let { for (i in 0 until it.length()) banned += it.getString(i) }
         }.onFailure { Log.e(TAG, "No se pueden leer las palabras propias", it) }
         runCatching {
             if (habitsFile.exists()) Codec.decode(JSONObject(habitsFile.readText()), habits)
@@ -271,6 +277,7 @@ class Brain private constructor(private val context: Context) {
         val json = JSONObject()
             .put("words", JSONObject(personalWords.filterValues { it >= KEEP_AFTER } as Map<*, *>))
             .put("untouchable", JSONArray(rejected))
+            .put("hidden", JSONArray(banned))
             .toString()
         worker.execute { write(personalFile, json) }
     }
@@ -288,6 +295,20 @@ class Brain private constructor(private val context: Context) {
         saveHabits()
     }
 
+    /** Que no se vuelva a proponer [word], a no ser que se escriba más veces. */
+    fun hideWord(word: String) {
+        ensurePersonal()
+        if (!personalReady) return
+        banned += word.lowercase()
+        forgetWord(word)
+    }
+
+    fun unhideWord(word: String) {
+        if (!banned.remove(word.lowercase())) return
+        publishSources()
+        savePersonal()
+    }
+
     /** Palabras que no están en ningún diccionario y ya son tuyas. */
     fun ownWords(): List<String> = personalWords.filterValues { it >= KEEP_AFTER }.keys.sortedBy { it.lowercase() }
 
@@ -303,6 +324,7 @@ class Brain private constructor(private val context: Context) {
         habits.clear()
         savedHabits = habits.version
         rejected.clear()
+        banned.clear()
         personal = null
         settings.prefs.edit().remove(Settings.EMOJI).apply()
         publishSources()

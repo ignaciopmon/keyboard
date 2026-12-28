@@ -112,6 +112,9 @@
     <string name="words_own_text">No están en el diccionario, pero las usas.</string>
     <string name="words_never">Lo que no toco</string>
     <string name="words_never_text">Intenté corregirlo y me dijiste que no.</string>
+    <string name="words_hidden">Lo que no propongo</string>
+    <string name="words_hidden_text">Lo has quitado de las sugerencias. Si aun así lo escribes varias veces, vuelve.</string>
+    <string name="hide_word">No proponer «%1$s»</string>
     <string name="words_used">Las que más usas</string>
     <string name="words_used_text">Por eso te las propongo antes que otras.</string>
     <string name="words_remove">Quitar %1$s</string>

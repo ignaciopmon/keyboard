@@ -550,7 +550,8 @@ class InputLogic(
         listener.onLearned(memory.settle())
     }
 
-    private fun refresh() {
+    /** Vuelve a pensar qué ofrecer. */
+    fun refresh() {
         val word = composing.toString()
         val decoder = if (traits.suggest) decoder() else null
         publish(

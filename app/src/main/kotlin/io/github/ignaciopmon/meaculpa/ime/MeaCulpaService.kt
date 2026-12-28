@@ -326,7 +326,13 @@ class MeaCulpaService : InputMethodService(), KeyboardController.Host, StripView
     override fun onMic() = dictation.toggle()
     override fun onShortcut(shortcut: Shortcut) = run(shortcut)
     override fun onPick(word: String) = controller.pick(word)
-    override fun onHoldWord(word: String) = Unit
+    override fun onHoldWord(word: String) {
+        val strip = deck?.strip ?: return
+        strip.chips = listOf(
+            Chip(R.drawable.ic_delete, getString(R.string.hide_word, word)) { strip.chips = emptyList(); controller.hide(word) },
+            Chip(R.drawable.ic_close, getString(R.string.cancel)) { strip.chips = emptyList() },
+        )
+    }
 
     override fun onHoldShortcut(shortcut: Shortcut) {
         show(Place.SHORTCUTS)

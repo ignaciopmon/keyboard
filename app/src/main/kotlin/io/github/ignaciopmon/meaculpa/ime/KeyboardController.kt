@@ -171,7 +171,7 @@ class KeyboardController(
 
     private fun rebuildDecoder() {
         // El decodificador usa siempre tu puntería real, aunque las teclas no se muevan.
-        decoder = brain.sources.takeIf { it.isNotEmpty() }?.let { Decoder(profile.geometry(letters), it, brain.untouchable, brain.habits, brain.rude, brain.chat) }
+        decoder = brain.sources.takeIf { it.isNotEmpty() }?.let { Decoder(profile.geometry(letters), it, brain.untouchable, brain.habits, brain.unwanted, brain.chat) }
     }
 
     private fun turn(to: Page) {
@@ -256,6 +256,12 @@ class KeyboardController(
     fun pick(word: String) {
         logic.pick(word)
         updateShift()
+    }
+
+    /** Quita [word] de las sugerencias. */
+    fun hide(word: String) {
+        brain.hideWord(word)
+        logic.refresh()
     }
 
     override fun onSwitchKeyboard() = host.switchKeyboard()

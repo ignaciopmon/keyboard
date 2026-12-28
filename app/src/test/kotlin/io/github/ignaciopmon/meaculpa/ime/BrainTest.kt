@@ -110,6 +110,7 @@ class BrainTest {
         brain.fixed("pexto", "perfecto", sure = true)
         brain.kept("holq", "hola")
         brain.neverCorrect("wasa", "casa")
+        brain.hideWord("Cosa")
         settle(brain)
         val again = fresh()
         again.ensurePersonal()
@@ -118,6 +119,7 @@ class BrainTest {
         assertEquals("perfecto", again.habits.fix("pexto", known = false))
         assertTrue(again.habits.refuses("wasa", "casa"))
         assertTrue("wasa" in again.untouchable)
+        assertEquals(setOf("cosa"), again.hidden)
         assertEquals(brain.habits.total, again.habits.total, 0f)
         for (slip in Habits.Slip.entries) assertEquals(brain.habits.cost(slip), again.habits.cost(slip), 0.001f)
     }

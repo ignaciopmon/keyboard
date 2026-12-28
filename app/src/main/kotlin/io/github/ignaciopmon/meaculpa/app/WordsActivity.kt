@@ -45,13 +45,15 @@ class WordsActivity : Activity() {
         val own = brain.ownWords()
         val never = brain.untouchable.sorted()
         val used = brain.habits.words.entries.filter { it.value >= 5 && it.key.length > 3 }.sortedByDescending { it.value }.take(40).map { it.key }
-        if (fixes.isEmpty() && own.isEmpty() && never.isEmpty() && used.isEmpty()) {
+        val hidden = brain.hidden.sorted()
+        if (fixes.isEmpty() && own.isEmpty() && never.isEmpty() && hidden.isEmpty() && used.isEmpty()) {
             list.add(text(getString(R.string.words_empty), 15.5f, palette.muted), dp(12))
             return@with
         }
         section(R.string.words_fixes, R.string.words_fixes_text, fixes.map { (from, to) -> "$from → $to" to { brain.forgetFix(from) } })
         section(R.string.words_own, R.string.words_own_text, own.map { it to { brain.forgetWord(it) } })
         section(R.string.words_never, R.string.words_never_text, never.map { it to { brain.forgetWord(it) } })
+        section(R.string.words_hidden, R.string.words_hidden_text, hidden.map { it to { brain.unhideWord(it) } })
         section(R.string.words_used, R.string.words_used_text, used.map { it to { brain.forgetWord(it) } })
     }
 
