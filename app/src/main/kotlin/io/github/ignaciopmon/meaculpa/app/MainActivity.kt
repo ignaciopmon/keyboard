@@ -270,7 +270,8 @@ class MainActivity : Activity() {
         if (profile.model.stats[key.id] == null) return getString(R.string.map_key_unknown, shown)
         val fit = profile.geometry(layout, now = false).fits[layout.keys.indexOf(key)]
         val screen = resources.displayMetrics
-        val x = fit.dx * screen.widthPixels / 10f / screen.xdpi * 25.4f
+        val column = if (profile.keyWidth > 0) profile.keyWidth * screen.density else screen.widthPixels / 10f
+        val x = fit.dx * column / screen.xdpi * 25.4f
         val row = profile.keyHeight.takeIf { it > 0 } ?: 55f
         val y = fit.dy * row * screen.density / screen.ydpi * 25.4f
         fun mm(v: Float) = "%.1f".format(SPANISH, abs(v))

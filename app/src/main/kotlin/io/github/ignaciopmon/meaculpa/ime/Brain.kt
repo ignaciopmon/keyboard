@@ -45,8 +45,9 @@ class Profile(val name: String) {
      * Las teclas miden ahora esto. El dedo se desvía milímetros, no porcentajes: si las teclas
      * crecen, el mismo desvío es una parte menor de la tecla.
      */
-    fun fitTo(width: Float, height: Float) {
-        if (width <= 0 || height <= 0 || width == keyWidth && height == keyHeight) return
+    /** False si ya estaba a esa medida. */
+    fun fitTo(width: Float, height: Float): Boolean {
+        if (width <= 0 || height <= 0 || width == keyWidth && height == keyHeight) return false
         val fx = if (keyWidth > 0) width / keyWidth.toDouble() else 1.0
         val fy = if (keyHeight > 0) height / keyHeight.toDouble() else 1.0
         if (fx != 1.0 || fy != 1.0) {
@@ -56,6 +57,7 @@ class Profile(val name: String) {
         keyWidth = width
         keyHeight = height
         dirty = true
+        return true
     }
 
     internal fun measured(width: Float, height: Float) { keyWidth = width; keyHeight = height }

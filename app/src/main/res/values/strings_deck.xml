@@ -1,0 +1,16 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <string name="deck_full">Volver a tamaño completo</string>
+    <string name="deck_to_left">Pasar a la izquierda</string>
+    <string name="deck_to_right">Pasar a la derecha</string>
+    <string name="deck_resize">Cambiar tamaño</string>
+    <string name="deck_reset">Restablecer</string>
+    <string name="deck_done">Listo</string>
+    <string name="deck_move">Mover el teclado</string>
+    <string name="deck_dock">Volver a anclar abajo</string>
+    <string name="deck_stretch">Estirar el teclado</string>
+    <string name="deck_edge_top">Tirador del alto</string>
+    <string name="deck_edge_bottom">Tirador de abajo</string>
+    <string name="deck_edge_left">Tirador izquierdo</string>
+    <string name="deck_edge_right">Tirador derecho</string>
+</resources>

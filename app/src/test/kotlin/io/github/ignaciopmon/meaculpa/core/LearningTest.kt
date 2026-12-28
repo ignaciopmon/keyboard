@@ -211,4 +211,12 @@ class LearningTest {
         assertEquals(before.dx, after.dx, 0.01f)
         assertEquals(before.dy / 1.25f, after.dy, 0.012f)
     }
+
+    @Test fun `el entrenamiento elige frases con las letras que menos conoce`() {
+        val phrases = listOf("la casa de la sala", "mesa y cama", "kiwi zumo xilofono", "wok y yogur", "la cama de la casa")
+        val known = { c: Char -> if (c in "aeslcmd y") 300.0 else 0.0 }
+        val chosen = Practice.choose(phrases, known, 2, Random(3))
+        assertEquals(setOf("kiwi zumo xilofono", "wok y yogur"), chosen.toSet())
+        assertEquals(phrases.toSet(), Practice.choose(phrases, known, 9, Random(3)).toSet())
+    }
 }

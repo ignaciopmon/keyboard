@@ -69,6 +69,7 @@ class KeyboardController(
         set(value) {
             field = value
             value?.listener = this
+            value?.onKeySize = ::fitKeys
         }
     var strip: StripView? = null
 
@@ -80,6 +81,14 @@ class KeyboardController(
     fun dispose() {
         brain.ignore(onBrainChange)
         brain.onMix = {}
+    }
+
+    /** Lo aprendido se mide en teclas: si cambian de tamaño, hay que pasarlo a las nuevas. */
+    private fun fitKeys(widthDp: Float, heightDp: Float) {
+        if (!profile.fitTo(widthDp, heightDp)) return
+        lettersGeometry = geometryOf(letters)
+        if (page == Page.LETTERS) show(animate = false)
+        rebuildDecoder()
     }
 
     private fun newMemory() = TypingMemory({ letters }, profile.model, profile.stats)

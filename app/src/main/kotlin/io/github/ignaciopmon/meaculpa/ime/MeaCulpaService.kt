@@ -6,6 +6,7 @@ import android.content.Intent
 import android.content.SharedPreferences
 import android.content.pm.ActivityInfo
 import android.content.res.Configuration
+import android.graphics.Color
 import android.inputmethodservice.InputMethodService
 import android.os.Build
 import android.os.Handler
@@ -13,12 +14,13 @@ import android.os.Looper
 import android.os.UserManager
 import android.text.InputType
 import android.view.View
-import android.view.WindowInsets
+import android.view.ViewGroup.LayoutParams.MATCH_PARENT
+import android.view.ViewGroup.LayoutParams.WRAP_CONTENT
+import android.view.Window
 import android.view.WindowInsetsController
 import android.view.inputmethod.EditorInfo
 import android.view.inputmethod.InputMethodManager
 import android.view.inputmethod.InputMethodSubtype
-import android.widget.FrameLayout
 import io.github.ignaciopmon.meaculpa.R
 import io.github.ignaciopmon.meaculpa.app.MainActivity
 import io.github.ignaciopmon.meaculpa.core.FieldTraits
@@ -29,6 +31,7 @@ class MeaCulpaService : InputMethodService(), KeyboardController.Host, StripView
     private lateinit var target: EditorTarget
     private lateinit var controller: KeyboardController
     private var deck: KeyboardDeck? = null
+    private var stage: DeckStage? = null
     private val panels = HashMap<Place, Panel>()
     private var translation: TranslateBar? = null
     private var emojiSearch: EmojiSearchBar? = null
@@ -41,7 +44,10 @@ class MeaCulpaService : InputMethodService(), KeyboardController.Host, StripView
 
     /** Los ajustes se prueban en la misma pantalla en la que se cambian: se aplican al momento. */
     private val onSetting = SharedPreferences.OnSharedPreferenceChangeListener { _, name ->
-        if (name !in Settings.EMOJI_KEYS && isInputViewShown) {
+        if (name in Settings.PLACING) {
+            stage?.arrange(isInputViewShown)
+            dressStrip()
+        } else if (name !in Settings.EMOJI_KEYS && isInputViewShown) {
             if (painted != palette()) restyle() else if (translation == null && emojiSearch == null) controller.settingsChanged(target.position)
             dressStrip()
         }
@@ -102,7 +108,12 @@ class MeaCulpaService : InputMethodService(), KeyboardController.Host, StripView
      * vuelve a aplicarle la visibilidad que toca.
      */
     private val main = Handler(Looper.getMainLooper())
-    private val nudge = Runnable { deck?.let { it.slack = 1 - it.slack } }
+    private val nudge = Runnable {
+        val window = window?.window ?: return@Runnable
+        if (stage?.tall != true) deck?.let { it.slack = 1 - it.slack }
+        // Con la ventana a pantalla completa no basta con que cambie el teclado.
+        else window.setLayout(MATCH_PARENT, if (window.attributes.height == MATCH_PARENT) window.decorView.height - 1 else MATCH_PARENT)
+    }
 
     private fun restyle() {
         setInputView(onCreateInputView())
@@ -123,25 +134,47 @@ class MeaCulpaService : InputMethodService(), KeyboardController.Host, StripView
         deck.keys.setOnTouchListener { _, _ -> dictation.stop(); false }
         controller.view = deck.keys
         controller.strip = deck.strip
+        val stage = DeckStage(this, deck, palette, settings)
+        this.stage = stage
+        stage.onTall = ::fitWindow
         dressStrip()
         paintNavigationBar(palette)
-        return object : FrameLayout(this) {
-            // Si se crea con la ventana ya abierta (otro tema), nadie le dice cuánto mide la barra.
-            override fun onAttachedToWindow() {
-                super.onAttachedToWindow()
-                requestApplyInsets()
-            }
-        }.apply {
-            addView(deck)
-            setOnApplyWindowInsetsListener { _, insets ->
-                deck.bottomInset = if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.R) {
-                    insets.getInsets(WindowInsets.Type.systemBars()).bottom
-                } else {
-                    @Suppress("DEPRECATION") insets.systemWindowInsetBottom
-                }
-                insets
-            }
+        return stage
+    }
+
+    override fun setInputView(view: View) {
+        super.setInputView(view)
+        fitWindow()
+    }
+
+    override fun onConfigureWindow(win: Window, isFullscreen: Boolean, isCandidatesOnly: Boolean) {
+        super.onConfigureWindow(win, isFullscreen, isCandidatesOnly)
+        fitWindow()
+    }
+
+    /** Ajustada al teclado o, si flota o se le está cambiando el tamaño, a toda la pantalla. */
+    private fun fitWindow() {
+        val window = window?.window ?: return
+        val stage = stage ?: return
+        val height = if (stage.tall) MATCH_PARENT else WRAP_CONTENT
+        window.setLayout(MATCH_PARENT, height)
+        for (view in listOfNotNull(window.findViewById<View>(android.R.id.inputArea), stage)) {
+            val params = view.layoutParams ?: continue
+            if (params.height != height) view.layoutParams = params.apply { this.height = height }
         }
+        paintNavigationBar(palette)
+    }
+
+    /** Fuera del teclado flotante, la app no se entera de que está: ni se encoge ni pierde toques. */
+    override fun onComputeInsets(outInsets: Insets) {
+        super.onComputeInsets(outInsets)
+        val stage = stage?.takeIf { it.tall && it.isShown } ?: return
+        val at = IntArray(2).also(stage::getLocationInWindow)
+        val top = if (stage.deck.floating) window.window!!.decorView.height else at[1] + stage.contentTop
+        outInsets.contentTopInsets = top
+        outInsets.visibleTopInsets = top
+        outInsets.touchableInsets = Insets.TOUCHABLE_INSETS_REGION
+        outInsets.touchableRegion.set(stage.keyboard.apply { offset(at[0], at[1]) })
     }
 
     private fun dressStrip() {
@@ -151,7 +184,7 @@ class MeaCulpaService : InputMethodService(), KeyboardController.Host, StripView
         strip.active = setOfNotNull(
             Shortcut.TRANSLATE.takeIf { translation != null },
             Shortcut.INCOGNITO.takeIf { settings.incognito },
-            Shortcut.ONE_HANDED.takeIf { settings.hand != Hand.BOTH },
+            Shortcut.ONE_HANDED.takeIf { settings.hand != Hand.BOTH && !settings.floating },
             Shortcut.FLOATING.takeIf { settings.floating },
         )
     }
@@ -159,14 +192,17 @@ class MeaCulpaService : InputMethodService(), KeyboardController.Host, StripView
     @Suppress("DEPRECATION")
     private fun paintNavigationBar(palette: Palette) {
         val window = window?.window ?: return
-        window.navigationBarColor = palette.background
+        val floating = stage?.deck?.floating == true
+        window.navigationBarColor = if (floating) Color.TRANSPARENT else palette.background
         if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.Q) window.isNavigationBarContrastEnforced = false
+        // Flotando, detrás de los botones está la app, que irá con el tema del móvil.
+        val dark = if (floating) resources.configuration.uiMode and Configuration.UI_MODE_NIGHT_MASK == Configuration.UI_MODE_NIGHT_YES else palette.dark
         if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.R) {
             val light = WindowInsetsController.APPEARANCE_LIGHT_NAVIGATION_BARS
-            window.insetsController?.setSystemBarsAppearance(if (palette.dark) 0 else light, light)
+            window.insetsController?.setSystemBarsAppearance(if (dark) 0 else light, light)
         } else {
             val flags = window.decorView.systemUiVisibility
-            window.decorView.systemUiVisibility = if (palette.dark) flags and View.SYSTEM_UI_FLAG_LIGHT_NAVIGATION_BAR.inv()
+            window.decorView.systemUiVisibility = if (dark) flags and View.SYSTEM_UI_FLAG_LIGHT_NAVIGATION_BAR.inv()
             else flags or View.SYSTEM_UI_FLAG_LIGHT_NAVIGATION_BAR
         }
     }
@@ -184,6 +220,8 @@ class MeaCulpaService : InputMethodService(), KeyboardController.Host, StripView
         if (painted != palette()) setInputView(onCreateInputView())
         endTranslation()
         show(Place.KEYS)
+        if (!restarting) stage?.resizing = false
+        stage?.arrange(false)
         dressStrip()
         val landscape = resources.configuration.orientation == Configuration.ORIENTATION_LANDSCAPE
         controller.start(traits(info), target.position, landscape, firstPage(info), EditorTarget.action(info))
@@ -196,6 +234,7 @@ class MeaCulpaService : InputMethodService(), KeyboardController.Host, StripView
         dictation.stop()
         endTranslation()
         show(Place.KEYS)
+        stage?.resizing = false
         controller.finish()
         super.onFinishInputView(finishingInput)
     }
@@ -279,9 +318,14 @@ class MeaCulpaService : InputMethodService(), KeyboardController.Host, StripView
             Shortcut.THEME -> openApp(MainActivity.LOOK)
             Shortcut.ONE_HANDED -> {
                 show(Place.KEYS)
-                settings.hand = if (settings.hand == Hand.BOTH) Hand.RIGHT else Hand.BOTH
+                val on = settings.floating || settings.hand == Hand.BOTH
+                settings.floating = false
+                settings.hand = if (on) settings.lastHand else Hand.BOTH
             }
-            Shortcut.RESIZE -> show(Place.KEYS)
+            Shortcut.RESIZE -> {
+                show(Place.KEYS)
+                stage?.resizing = true
+            }
             Shortcut.FLOATING -> {
                 show(Place.KEYS)
                 settings.floating = !settings.floating

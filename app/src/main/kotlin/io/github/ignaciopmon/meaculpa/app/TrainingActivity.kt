@@ -68,6 +68,12 @@ class TrainingActivity : Activity() {
             dress(settings)
             footprints = true
             onRawTap = ::tap
+            onKeySize = { width, height ->
+                if (profile.fitTo(width, height)) {
+                    geometry = profile.geometry(letters)
+                    setGeometry(geometry!!, false)
+                }
+            }
         }
         val root = with(ui) {
             column().apply {
