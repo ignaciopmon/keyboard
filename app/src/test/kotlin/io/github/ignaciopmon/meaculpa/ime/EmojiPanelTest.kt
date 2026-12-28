@@ -413,6 +413,17 @@ class EmojiPanelTest : KeyboardController.Host, Desk {
         assertEquals("🤣", field.text)
     }
 
+    @Test @Config(qualifiers = "es-w462dp-h1000dp-port-374dpi")
+    fun `los tonos caben en un teclado estrecho`() {
+        // Con esta densidad las medidas en píxeles no son exactas.
+        for (share in 50..62) {
+            deck.pose = Pose(share = share / 100f, anchor = 0f)
+            open(); settle()
+            tap(go("Personas"), 700)
+        }
+        picture("emojis-tonos-estrecho")
+    }
+
     @Test @Config(qualifiers = "es-w891dp-h411dp-land-420dpi")
     fun `en horizontal`() {
         picture("emojis-horizontal")
