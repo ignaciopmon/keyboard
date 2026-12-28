@@ -190,7 +190,11 @@ class KeyboardController(
 
     // --- Pulsaciones --------------------------------------------------------------------------
 
+    /** Al escribir, las fichas de la tira (lo copiado, deshacer…) ya no vienen a cuento. */
+    private fun dropChips() { strip?.chips = emptyList() }
+
     override fun onChar(key: Key, text: String, x: Float, y: Float, direct: Boolean) {
+        dropChips()
         val tap = if (page == Page.LETTERS && !direct) Tap(x, y, key.id) else null
         logic.type(text, tap, SystemClock.uptimeMillis())
         if (page == Page.SYMBOLS || page == Page.SYMBOLS_MORE) {
@@ -203,6 +207,7 @@ class KeyboardController(
     fun typeEmoji(emoji: String) = logic.type(emoji, null, SystemClock.uptimeMillis())
 
     fun insert(text: String) {
+        dropChips()
         logic.insert(text)
         updateShift()
     }
@@ -213,6 +218,7 @@ class KeyboardController(
     }
 
     override fun onBackspace(repeating: Boolean) {
+        dropChips()
         logic.backspace(repeating)
         updateShift()
     }
@@ -227,6 +233,7 @@ class KeyboardController(
     override fun onKey(key: Key) {
         when (key.kind) {
             KeyKind.ENTER -> {
+                dropChips()
                 logic.enter()
                 updateShift()
             }

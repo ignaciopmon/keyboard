@@ -110,8 +110,9 @@ class StripView(context: Context, palette: Palette) : View(context) {
                 painter.text(canvas, text, width / 2f, cy, size, p.text)
                 postInvalidateDelayed(max(16, messageUntil - now + 16))
             }
-            suggestions.typed.isNotEmpty() || suggestions.words.isNotEmpty() -> words(canvas, side)
+            // Al escribir se quitan, así que si las hay van por delante de las sugerencias.
             chips.isNotEmpty() -> chips(canvas, cy, side)
+            suggestions.typed.isNotEmpty() || suggestions.words.isNotEmpty() -> words(canvas, side)
             else -> icons(canvas, cy, end)
         }
     }

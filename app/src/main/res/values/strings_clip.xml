@@ -1,0 +1,39 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <string name="clip_title">Portapapeles</string>
+    <string name="clip_back">Volver a las teclas</string>
+    <string name="clip_turn_on">Activar portapapeles</string>
+    <string name="clip_turn_off">Apagar portapapeles</string>
+    <string name="clip_edit">Elegir varios</string>
+    <string name="clip_done">Dejar de elegir</string>
+    <string name="clip_all">Elegir todos</string>
+
+    <string name="clip_recent">Reciente</string>
+    <string name="clip_pinned">Fijado</string>
+    <string name="clip_life">Se borra al cabo de 1 hora</string>
+    <string name="clip_private">Ahora no guardo lo que copias</string>
+
+    <string name="clip_paste">Pegar</string>
+    <string name="clip_pin">Fijar</string>
+    <string name="clip_unpin">Desfijar</string>
+    <string name="clip_delete">Eliminar</string>
+    <string name="clip_close">Cerrar el menú</string>
+
+    <string name="clip_choose">Elige recortes</string>
+    <plurals name="clip_chosen">
+        <item quantity="one">%1$d elegido</item>
+        <item quantity="other">%1$d elegidos</item>
+    </plurals>
+    <string name="clip_full">Máximo: %1$d fijados</string>
+
+    <string name="clip_tips">Consejos</string>
+    <string name="clip_tip_save">El texto que copies se guardará aquí, sin salir del móvil.</string>
+    <string name="clip_tip_paste">Toca un recorte para pegarlo donde estés escribiendo.</string>
+    <string name="clip_tip_pin">Mantén pulsado un recorte para fijarlo. Los demás se borran al cabo de 1 hora.</string>
+    <string name="clip_tip_edit">Con el lápiz puedes fijar o eliminar varios a la vez.</string>
+
+    <string name="clip_off_title">Copia varias cosas y pégalas luego</string>
+    <string name="clip_off_text">El teclado puede guardar durante 1 hora el texto que copies, para pegarlo cuando quieras. No sale del móvil, y lo que una app marca como secreto no se guarda.</string>
+    <!-- Lo que se enseña en vez de un texto marcado como sensible. -->
+    <string name="clip_hidden" translatable="false">••••••</string>
+</resources>

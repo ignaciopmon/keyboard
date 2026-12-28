@@ -32,6 +32,8 @@ class MeaCulpaService : InputMethodService(), KeyboardController.Host, StripView
     private var translation: TranslateBar? = null
     private lateinit var editing: Editing
     private lateinit var dictation: Dictation
+    private lateinit var clips: ClipStore
+    private lateinit var chip: ClipChip
     private var painted: Palette? = null
     private lateinit var configuration: Configuration
 
@@ -55,12 +57,18 @@ class MeaCulpaService : InputMethodService(), KeyboardController.Host, StripView
             override fun onHeard(text: String, done: Boolean) = controller.dictate(text, done)
         })
         brain.settings.prefs.registerOnSharedPreferenceChangeListener(onSetting)
+        clips = ClipStore(this, this)
+        chip = ClipChip(clips, this) { deck?.strip }
+        clips.observe(chip::offer)
+        clips.start()
     }
 
     override fun onDestroy() {
         brain.settings.prefs.unregisterOnSharedPreferenceChangeListener(onSetting)
         main.removeCallbacks(nudge)
         dictation.stop()
+        clips.stop()
+        chip.stop()
         controller.dispose()
         super.onDestroy()
     }
@@ -168,6 +176,8 @@ class MeaCulpaService : InputMethodService(), KeyboardController.Host, StripView
         dressStrip()
         val landscape = resources.configuration.orientation == Configuration.ORIENTATION_LANDSCAPE
         controller.start(traits(info), target.position, landscape, firstPage(info), EditorTarget.action(info))
+        clips.look()
+        chip.offer()
     }
 
     override fun onFinishInputView(finishingInput: Boolean) {
@@ -228,7 +238,7 @@ class MeaCulpaService : InputMethodService(), KeyboardController.Host, StripView
     private fun create(place: Place): Panel = when (place) {
         Place.KEYS -> error("Las teclas no son un panel")
         Place.SHORTCUTS -> ShortcutsPanel(this, this)
-        Place.CLIPBOARD -> ClipboardPanel(this, this)
+        Place.CLIPBOARD -> ClipboardPanel(this, this, clips)
         Place.EDITING -> EditPanel(this, this)
         Place.EMOJI -> EmojiPanel(this, this)
     }
