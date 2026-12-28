@@ -1,36 +1,65 @@
 # Mea Culpa
 
-Un teclado para Android que se echa la culpa de tus erratas. Aprende dónde caen de verdad tus pulgares y moldea las teclas para que encajen.
+Un teclado para Android que se echa la culpa de tus erratas. Por fuera es como el teclado de Google; por dentro aprende dónde caen de verdad tus pulgares y cómo escribes.
 
-La idea es de [TAI (@ta1yo1022)](https://x.com/ta1yo1022/status/2137180338984272371); el código es propio y está escrito desde cero.
+La idea es de [TAI (@ta1yo1022)](https://x.com/ta1yo1022/status/2137180338984272371); el código es propio y está escrito desde cero. No tiene relación con Google ni con Gboard.
 
-![El teclado con las teclas moldeadas y, a la derecha, pidiendo perdón por una errata](docs/teclado.png)
+![El teclado en claro y en oscuro, con los accesos, el portapapeles y el traductor](docs/teclado.png)
 
-## Cómo funciona
+## Cómo aprende
 
-**Las letras no se mueven; las teclas, sí.** Si la letra siguiera al dedo, tú seguirías a la letra y el teclado se iría desplazando sin fin. Por eso solo cambia la forma de cada tecla alrededor de su letra. Lo que se ve es exactamente lo que se pulsa.
+**De cada toque.** Las letras no se mueven, pero cada tecla responde donde de verdad la pulsas. Lo aprendido en una tecla ayuda a sus vecinas, y si cambias de postura (una mano, dos, tumbado) lo nota en pocas palabras.
 
-**Aprende de tres maneras:**
+**De cada corrección.** Cuando borras una letra y pones otra vecina, entiende que tu dedo iba bien y que la tecla estaba mal puesta. También se fija en si te comes letras, las repites o las cambias de orden, y se vuelve más o menos atrevido al corregir según cuántas veces le das la razón. Lo que corriges a mano dos veces ya lo cambia solo.
 
-- Cuando escribes una palabra y sigues adelante, da por buenos esos toques.
-- Cuando borras una letra y pones otra vecina, entiende que tu dedo iba bien y que la tecla estaba mal puesta. Le quita el toque a la letra equivocada y se lo da a la buena. Con la autocorrección hace lo mismo.
-- En el entrenamiento (un minuto, cuatro frases) sabe qué letra toca en cada momento y aprende también de los fallos.
+**De lo que escribes.** Sabe qué palabra suele seguir a cuáles en español, inglés y portugués, y le suma las que tú usas. Con eso decide los toques dudosos, corrige según la frase y propone la palabra siguiente.
 
-Si el toque no cuadra con tu manera de buscar la letra nueva, no lo cuenta: cambiaste de idea, o escribiste «v» por «b».
+**Del entrenamiento.** Un minuto copiando frases, elegidas para tocar las teclas que peor conoce.
 
-**También corrige mejor.** Las sugerencias comparan tus toques con *tu* forma de pulsar cada letra, no con el centro de la tecla.
+Todo lo que ha apuntado se puede ver y quitar en la app («Lo que sé de cómo escribes»). Para que una sugerencia no vuelva a salir, mantenla pulsada.
+
+### Cuánto mejora
+
+`BenchTest` simula a cinco personas que teclean frases reales (apartadas, no usadas para entrenar nada) con distintas maneras de fallar. En español, una vez aprendido:
+
+| De la versión 1.1 a la 2.0 | letras mal leídas | palabras mal al final |
+|---|---|---|
+| Dos pulgares, cae bajo y hacia dentro | 5,9 % → 2,1 % | 8,2 % → 3,2 % |
+| Una mano | 7,0 % → 3,3 % | 11,2 % → 5,6 % |
+| Cambia de postura a menudo | 6,6 % → 2,4 % | 9,0 % → 3,8 % |
+| No mira ni corrige | 7,9 % → 2,8 % | 12,4 % → 6,0 % |
+| Con mucho cuidado | 0,5 % → 0,2 % | 1,2 % → 0,5 % |
+
+Son dedos simulados: sirven para comparar versiones, no para prometer una cifra en tu móvil.
 
 ![El mapa de los pulgares y el entrenamiento](docs/app.png)
 
-## Privacidad
-
-La app no pide ningún permiso, tampoco el de Internet: lo que escribes no puede salir del móvil. Guarda medias y recuentos por tecla, las palabras que repites y no están en el diccionario, las que le has impedido corregir y tus emojis recientes. No aprende en contraseñas ni en campos en modo incógnito, y todo se puede borrar desde la app.
-
 ## Qué incluye
 
-Sugerencias y autocorrección en español, inglés y portugués, con tildes automáticas («manana» → «mañana»). Panel de emojis, símbolos, teclado numérico y fila de números opcional. Mantener pulsada una tecla da acentos y cifras; deslizar por la barra espaciadora mueve el cursor; mantenerla cambia de teclado. Colores del fondo de pantalla (Android 12 o posterior) y temas claro, oscuro y negro.
+- **Barra de accesos** que puedes ordenar: portapapeles, traducir, deshacer y rehacer, ajustes, edición de texto, emojis, una mano, cambiar tamaño, flotante, tema, incógnito y cambiar de teclado.
+- **Portapapeles** con historial: lo copiado dura una hora; lo fijado, hasta que lo borres.
+- **Traducir mientras escribes**, dentro del móvil. La primera vez hay que bajar cada idioma (unos 30 MB).
+- **Dictado** con el reconocedor de voz que tenga el móvil.
+- **Emojis** con buscador, símbolos, teclado numérico y fila de números opcional.
+- Mantener pulsada una tecla da acentos y cifras; deslizar por la barra espaciadora mueve el cursor.
+- Tildes automáticas («manana» → «mañana»), temas claro, oscuro y negro, y colores del fondo de pantalla (Android 12 o posterior).
 
-No tiene escritura deslizando, dictado ni soporte para TalkBack.
+No tiene escritura deslizando, GIF, stickers ni soporte para TalkBack.
+
+## Privacidad
+
+Lo que escribes se queda en el móvil. Se guarda, en el almacenamiento privado de la app:
+
+- de los toques, medias y recuentos por tecla;
+- de las palabras, cuáles usas, cuál sueles poner detrás de cuál, qué corriges y qué rechazas, sin fechas ni dónde las escribiste;
+- lo que copias, durante una hora, y lo que fijas.
+
+En contraseñas, en campos privados y en modo incógnito no se guarda nada. Todo se puede borrar desde la app, y no entra en las copias de seguridad de Android.
+
+Permisos:
+
+- **Internet**: solo para bajar los idiomas del traductor cuando los pides. Traduce [ML Kit](https://developers.google.com/ml-kit/language/translation) dentro del móvil; sus estadísticas de uso se quitan al compilar (`app/proguard-rules.pro`).
+- **Micrófono**: solo mientras dictas. El dictado lo hace el servicio de voz de tu móvil, que puede enviar el audio a su fabricante según cómo lo tengas configurado.
 
 ## Compilar
 
@@ -41,17 +70,21 @@ Hace falta el SDK de Android (plataforma 36) y JDK 17 o posterior.
 ./gradlew :app:testDebugUnitTest    # pruebas; dejan capturas en app/build/pictures
 ```
 
+El APK lleva el motor de traducción para móviles ARM; para un emulador x86, añade `-PemuladorX86`.
+
 Sin configurar nada se firma con la clave de depuración de tu ordenador. Para que las versiones nuevas se instalen encima de la anterior sin perder lo aprendido, usa siempre la misma clave: pon el archivo `.jks` en la raíz y crea `keystore.properties` con `storeFile`, `storePassword`, `keyAlias` y `keyPassword`. Git ignora los dos.
 
 ## Dónde está cada cosa
 
-- `core/`: lo que no depende de Android. `TouchModel` (dónde caen los dedos), `Geometry` (reparto de la superficie), `TypingMemory` (de quién es la culpa), `Decoder` (sugerencias), `InputLogic` (escritura).
-- `ime/`: el teclado. `KeyboardView` lo dibuja y recibe los toques; `MeaCulpaService` habla con Android.
-- `app/`: la app, con el mapa de tus pulgares, el entrenamiento y los ajustes.
-- `tools/`: scripts que generan los diccionarios y la lista de emojis.
+- `core/`: lo que no depende de Android. `TouchModel` (dónde caen los dedos), `Geometry` (reparto de la superficie), `TypingMemory` (de quién es la culpa), `Context` y `Expectation` (qué palabra viene), `Habits` (cómo escribes tú), `Decoder` (sugerencias), `InputLogic` (escritura).
+- `ime/`: el teclado. `KeyboardView` lo dibuja y recibe los toques, `StripView` es la barra, cada panel tiene su archivo y `MeaCulpaService` habla con Android.
+- `app/`: la app, con el mapa de tus pulgares, lo aprendido, el entrenamiento y los ajustes.
+- `tools/`: lo que genera los diccionarios, el modelo de lenguaje y la lista de emojis.
 
 ## Datos de terceros
 
 - Frecuencias de palabras de [wordfreq](https://github.com/rspeer/wordfreq) (datos CC BY-SA 4.0), filtradas con los diccionarios de hunspell. Los archivos de `app/src/main/assets/dict` se distribuyen también bajo CC BY-SA 4.0.
+- Qué palabra sigue a cuál (`assets/context`): recuentos sacados de [OpenSubtitles](https://www.opensubtitles.org) a través de [OPUS](https://opus.nlpl.eu/OpenSubtitles-v2018.php) (Lison y Tiedemann, 2016) y de [Tatoeba](https://tatoeba.org) (CC BY 2.0 FR). Las frases de las pruebas (`frases-*.txt`) son de Tatoeba, en minúsculas y sin puntuación.
 - Lista de emojis de [unicode-emoji-json](https://github.com/muan/unicode-emoji-json) (MIT).
-- Iconos basados en Material Icons de Google (Apache 2.0).
+- Traducción: ML Kit de Google, sujeta a [sus condiciones](https://developers.google.com/ml-kit/terms).
+- Letra [Google Sans Flex](https://fonts.google.com/specimen/Google+Sans+Flex) (OFL 1.1) e iconos Material Symbols (Apache 2.0); las licencias están en `assets/licenses`.
