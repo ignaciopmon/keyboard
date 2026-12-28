@@ -120,6 +120,58 @@ class LearningTest {
         assertTrue("${habits.pairs.values.sumOf { it.size }}", habits.pairs.values.sumOf { it.size } < 80_000)
     }
 
+    @Test fun `escribir una vez «Él» no convierte cada «El» en «Él»`() {
+        for ((once, again) in listOf("él vino. " to "el coche ", "sí. " to "si vienes ", "qué risa. " to "que venga ", "está mal. " to "esta tarde ")) {
+            val s = Session()
+            s.type(once)
+            val at = s.field.text.length
+            assertEquals(again, s.type(again).field.text.substring(at))
+        }
+        // Y las tildes que tocan se siguen poniendo.
+        val s = Session()
+        repeat(5) { s.type("mas caro. ") }
+        assertTrue(s.type("quiero mas ").field.text.endsWith("quiero más "))
+    }
+
+    @Test fun `lo que se repite no se come las palabras parecidas bien pulsadas`() {
+        for ((usual, rare) in listOf("la vaca" to "la baca", "el caso" to "el cazo", "el pero" to "el peto", "la rata" to "la tata")) {
+            val s = Session().apply { aim = false }
+            repeat(3) { s.type("$usual y ") }
+            val at = s.field.text.length
+            assertEquals("$rare ", s.type("$rare ").field.text.substring(at))
+        }
+    }
+
+    @Test fun `lo que se cambia siempre conserva sus mayusculas`() {
+        val s = Session()
+        repeat(2) { s.type("mdrd"); s.logic.pick("Madrid") }
+        assertTrue(s.type("mdrd ").field.text, s.field.text.endsWith("Madrid Madrid Madrid "))
+        val t = Session()
+        repeat(2) { t.type("PXT"); t.logic.pick("PERFECTO") }
+        assertTrue(t.type("pxt ").field.text, t.field.text.endsWith("PERFECTO perfecto "))
+        // Las siglas y las marcas, como son.
+        val u = Session(listOf("es", "en"))
+        repeat(2) { u.type("ifn"); u.logic.pick("iPhone") }
+        assertTrue(u.type("ifn ").field.text, u.field.text.endsWith("iPhone iPhone iPhone "))
+    }
+
+    @Test fun `alargar una palabra no es haberse comido una letra`() {
+        val s = Session()
+        val before = s.habits.cost(Habits.Slip.MISSING)
+        for (word in listOf("casa", "perro", "mesa", "libro", "amigo")) s.type("la $word <s y ")
+        s.type("cas<sa ")
+        assertTrue(s.fixed.toString(), s.fixed.isEmpty())
+        assertTrue(s.habits.cost(Habits.Slip.MISSING) >= before)
+    }
+
+    @Test fun `borrar palabras enteras no es retocarlas`() {
+        val s = Session().type("la casa <")
+        s.logic.deleteWord()
+        s.type("cosa ")
+        assertEquals("la cosa ", s.field.text)
+        assertTrue(s.fixed.toString(), s.fixed.isEmpty())
+    }
+
     // --- Toques ---------------------------------------------------------------------------------------
 
     @Test fun `en plena letra manda el dedo aunque no pegue nada`() {

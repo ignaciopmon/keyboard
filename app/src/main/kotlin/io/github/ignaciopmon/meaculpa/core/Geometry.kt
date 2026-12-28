@@ -98,7 +98,8 @@ class Geometry(val layout: KeyLayout, val fits: Array<KeyFit>) {
      */
     fun hitTest(x: Float, y: Float, odds: FloatArray?): Key {
         val key = hitTest(x, y)
-        if (odds == null || odds.size != fits.size) return key
+        // Hablan de las letras: la primera página de símbolos tiene otras tantas teclas, pero no son esas.
+        if (odds == null || odds.size != fits.size || layout.keyFor('q') == null) return key
         val own = layout.keys.indexOf(key)
         if (odds[own].isNaN() || abs(key.offsetX(x)) < CORE_X && abs(y - key.cy) < CORE_Y) return key
         var best = own

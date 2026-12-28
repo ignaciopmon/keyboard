@@ -81,6 +81,13 @@ class ContextModel private constructor(
         return if (k < 0) null else P[pairs.p[k].toInt() and 255] / P[pairs.rest[first].toInt() and 255]
     }
 
+    /** Lo mismo que da [successors] para [word] sola, o null si no se conoce. */
+    fun probability(first: Int, second: Int, word: Int): Double? {
+        var best: Double? = null
+        successors(first, second) { line, p -> if (line == word && p > (best ?: 0.0)) best = p }
+        return best
+    }
+
     /** Número con el que el modelo conoce una palabra de contexto. */
     fun id(word: String?, dictionary: Dictionary): Int {
         if (word == null) return -1

@@ -386,4 +386,53 @@ class InputLogicTest {
             assertEquals(word, null, decoder.suggest(word, taps).correction)
         }
     }
+
+    // --- Tercera revisión --------------------------------------------------------------------
+
+    @Test fun `en los simbolos no decide lo que se estaba escribiendo`() {
+        val odds = Session().type("hol").suggestions.odds!!
+        for (page in listOf(Page.SYMBOLS, Page.SYMBOLS_MORE)) for (row in listOf(false, true)) {
+            val g = Geometry(Layouts.of(page, row))
+            for (key in g.layout.keys) for (dx in listOf(-0.4f, -0.25f, 0.25f, 0.4f)) {
+                assertEquals("$page $key $dx", g.hitTest(key.cx + dx, key.cy), g.hitTest(key.cx + dx, key.cy, odds))
+            }
+        }
+    }
+
+    @Test fun `escribir otra vez lo que se corrigio es insistir`() {
+        val s = Session().type("nucho a")
+        assertEquals("mucho a", s.field.text)
+        assertEquals("nucho a", s.type("<<<<<<<nucho a").field.text)
+        assertEquals(setOf("nucho"), s.rejected.toSet())
+        // También si solo le molestaba la tilde.
+        val t = Session().type("se publico ayer")
+        assertEquals("se publicó ayer", t.field.text)
+        assertEquals("se publico, ", t.type("<<<<<<o, ").field.text)
+    }
+
+    @Test fun `un nombre con mayuscula en mitad de la frase no se vuelve palabra`() {
+        for (name in listOf("Unai", "Enzo", "Nadia", "Noa", "Gael", "Nando", "Mikel", "Ander", "Aina", "Juanma", "Pedri", "Ayuso")) {
+            assertEquals("he visto a $name ", Session().type("he visto a $name ").field.text)
+        }
+        // Las erratas y las tildes de los nombres que conoce se siguen arreglando.
+        assertEquals("vivo en Madrid ", Session().type("vivo en Madrif ").field.text)
+        assertEquals("he visto a García ", Session().type("he visto a Garcia ").field.text)
+        // Al empezar la frase la mayúscula la pone el teclado.
+        assertEquals("Mucho ", Session().type("Muxho ").field.text)
+    }
+
+    @Test fun `una letra con tilde puesta a mano no se cambia`() {
+        assertEquals("ele é bom ", Session(listOf("pt")).type("ele é bom ").field.text)
+        assertEquals("vou à praia ", Session(listOf("pt")).type("vou à praia ").field.text)
+    }
+
+    @Test fun `intro sobre una seleccion no deja recuerdos de lo borrado`() {
+        val s = Session().type("la gola ")
+        s.field.cursor = 1; s.field.selectionEnd = 5
+        s.logic.cursorMoved(1, true)
+        s.logic.enter()
+        assertEquals("l\nla ", s.field.text)
+        s.field.cursor = 3; s.logic.cursorMoved(3, false)
+        assertTrue(s.memory.tapsBefore(1).all { it == null })
+    }
 }

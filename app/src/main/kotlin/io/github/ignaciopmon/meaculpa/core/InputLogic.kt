@@ -257,11 +257,13 @@ class InputLogic(
         // Solo se corrige al terminar de verdad la palabra: "wifi2" o "yo@" se dejan como están.
         val ends = separator == " " || separator in CLOSING || separator == "…"
         confirm()
-        val rejected = undone?.takeIf { it.typed == typed }
+        // Volver a la palabra corregida y escribirla otra vez igual es insistir: vale lo tecleado.
+        val insisted = recent.lastOrNull { it.applied.equals(reopened, true) }?.takeIf { it.typed == typed }
+        val rejected = insisted ?: undone?.takeIf { it.typed == typed }
         val piece = Piece(typed, typed, memory.tapsBefore(typed.length), before, suggestions.score)
         if (ends && rejected == null && joinLast(piece, separator)) return
         val fix = when {
-            !ends -> null
+            !ends || insisted != null -> null
             // "mañana " + borrar + ",": se quería quitar el espacio, no la tilde.
             rejected != null && separator != " " && Letters.bare(rejected.applied) == Letters.bare(typed) -> rejected.applied
             else -> suggestions.takeIf { it.typed == typed }?.correction
@@ -280,7 +282,7 @@ class InputLogic(
             target.finishComposing()
             lastCorrection = null
             if (traits.learn && ends && !glued) {
-                if (rejected != null && separator == " ") listener.onCorrectionRejected(typed, rejected.applied)
+                if (rejected != null && (insisted != null || separator == " ")) listener.onCorrectionRejected(typed, rejected.applied)
                 val word = typed.trimEnd('\'')
                 // Volver a cerrar una palabra que ya estaba escrita no es repetirla.
                 if (word.length > 1 && (typed != protectedWord || rejected != null)) listener.onWordKept(word)
@@ -307,13 +309,8 @@ class InputLogic(
         val shown = "${first.shown} ${now.typed}"
         if (target.textBefore(shown.length) != shown) return false
         val decoder = decoder() ?: return false
-        decoder.look(first.before)
         val typed = "${first.typed} ${now.typed}"
-        val word = decoder.join(typed, first.taps + tap + now.taps, first.score + now.score)
-        if (word == null) {
-            decoder.look(before)
-            return false
-        }
+        val word = decoder.join(typed, first.taps + tap + now.taps, first.score + now.score, first.before, before) ?: return false
         target.commit("")
         target.deleteBefore(first.shown.length + 1)
         target.commit(word)
@@ -349,11 +346,14 @@ class InputLogic(
         val old = reopened
         if (old != null) {
             val typed = recent.lastOrNull { it.applied.equals(old, true) }?.typed ?: old
-            if (alike(typed, final)) listener.onFixed(typed, final, sure = true)
-        } else if (draft.length >= final.length - 1 && alike(draft, final)) {
+            if (retouched(typed, final)) listener.onFixed(typed, final, sure = true)
+        } else if (draft.length >= final.length - 1 && retouched(draft, final)) {
             listener.onFixed(draft, final, sure = false)
         }
     }
+
+    /** Alargar una palabra ("casa" → "casas") es seguir escribiéndola, no corregirla. */
+    private fun retouched(from: String, to: String) = !to.startsWith(from, true) && alike(from, to)
 
     private fun alike(a: String, b: String): Boolean {
         if (a.length < 3 || b.length < 3 || a.equals(b, true) || kotlin.math.abs(a.length - b.length) > 2) return false
@@ -511,6 +511,8 @@ class InputLogic(
         protectedWord = null
         undone = null
         glued = false
+        reopened = null
+        draft = ""
         val before = target.textBefore(64)
         val end = before.trimEnd().length
         var start = end
@@ -548,6 +550,7 @@ class InputLogic(
         }
         learn()
         forget()
+        if (target.hasSelection()) memory.reset(memory.absoluteCursor)
         if (target.enter()) memory.typed('\n', null)
         refresh()
     }
