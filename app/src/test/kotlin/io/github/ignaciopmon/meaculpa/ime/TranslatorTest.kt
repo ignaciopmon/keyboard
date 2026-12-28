@@ -14,6 +14,9 @@ import org.robolectric.RobolectricTestRunner
 import org.robolectric.RuntimeEnvironment
 import org.robolectric.Shadows.shadowOf
 import org.robolectric.annotation.Config
+import org.robolectric.annotation.Implementation
+import org.robolectric.annotation.Implements
+import org.robolectric.shadows.ShadowDownloadManager
 import org.robolectric.shadows.ShadowNetworkCapabilities
 import org.robolectric.util.ReflectionHelpers
 
@@ -86,6 +89,16 @@ class TranslatorTest {
         }
     }
 
+    /** El de Robolectric deja lo encargado en un estado que no existe, y ML Kit lo da por fallido. */
+    @Implements(DownloadManager::class)
+    class Downloads : ShadowDownloadManager() {
+        @Implementation public override fun enqueue(request: DownloadManager.Request): Long {
+            shadowOf(request).status = DownloadManager.STATUS_PENDING
+            return super.enqueue(request)
+        }
+    }
+
+    @Config(shadows = [Downloads::class])
     @Test fun `si ahora se aceptan datos moviles no se sigue esperando al wifi`() {
         val app = RuntimeEnvironment.getApplication()
         val connectivity = app.getSystemService(ConnectivityManager::class.java)
@@ -103,6 +116,9 @@ class TranslatorTest {
         ReflectionHelpers.setStaticField(MlKitContext::class.java, "zzb", null)
         MlKitTranslator(app).download(setOf("fr"), onlyWifi = false) { }
         wait { asked().singleOrNull()?.allowedNetworkTypes == ANY_NETWORK }
+        // Y sigue ahí: no era una pasajera que ML Kit retira enseguida.
+        Thread.sleep(300)
+        assertEquals(ANY_NETWORK, asked().single().allowedNetworkTypes)
     }
 
     private fun wait(done: () -> Boolean) {
