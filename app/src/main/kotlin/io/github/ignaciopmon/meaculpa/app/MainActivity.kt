@@ -105,7 +105,7 @@ class MainActivity : Activity() {
                 },
             ), dp(24))
 
-            train = button(getString(R.string.train), true) {
+            train = button(getString(R.string.train), isReady()) {
                 startActivity(Intent(this@MainActivity, TrainingActivity::class.java))
             }
             add(train, dp(12))
@@ -125,11 +125,19 @@ class MainActivity : Activity() {
 
     // --- Puesta en marcha -------------------------------------------------------------------------
 
+    private fun isEnabled() = getSystemService(InputMethodManager::class.java)
+        .enabledInputMethodList.any { it.packageName == packageName }
+
+    private fun isChosen() = SystemSettings.Secure.getString(contentResolver, SystemSettings.Secure.DEFAULT_INPUT_METHOD)
+        ?.startsWith("$packageName/") == true
+
+    private fun isReady() = isEnabled() && isChosen()
+
     private fun showSetup() = with(ui) {
         val manager = getSystemService(InputMethodManager::class.java)
-        val enabled = manager.enabledInputMethodList.any { it.packageName == packageName }
-        val chosen = SystemSettings.Secure.getString(contentResolver, SystemSettings.Secure.DEFAULT_INPUT_METHOD)
-            ?.startsWith("$packageName/") == true
+        val enabled = isEnabled()
+        val chosen = isChosen()
+        paintButton(train, primary = enabled && chosen)
         setup.removeAllViews()
         if (enabled && chosen) return@with
         setup.add(text(getString(R.string.setup_title), 18f, medium = true), dp(28))

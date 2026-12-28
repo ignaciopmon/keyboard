@@ -62,6 +62,7 @@ class KeyboardController(
     private fun newMemory() = TypingMemory({ letters }, profile.model, profile.stats)
 
     fun start(traits: FieldTraits, cursor: Int, landscape: Boolean, firstPage: Page, action: EnterAction) {
+        logic.abandon()
         profile = brain.profile(landscape)
         letters = Layouts.of(Page.LETTERS, settings.numberRow)
         layouts = Page.entries.associateWith { if (it == Page.LETTERS) letters else Layouts.of(it, settings.numberRow) }
@@ -139,7 +140,7 @@ class KeyboardController(
     override fun onChar(key: Key, text: String, x: Float, y: Float, direct: Boolean) {
         val tap = if (page == Page.LETTERS && !direct) Tap(x, y, key.id) else null
         logic.type(text, tap, SystemClock.uptimeMillis())
-        if (page != Page.LETTERS) {
+        if (page == Page.SYMBOLS || page == Page.SYMBOLS_MORE) {
             // Tras un símbolo y un espacio, lo normal es seguir con letras.
             if (key.kind == KeyKind.SPACE && symbolTyped) turn(Page.LETTERS) else if (key.kind == KeyKind.CHAR) symbolTyped = true
         }

@@ -117,7 +117,7 @@ class MeaCulpaService : InputMethodService(), KeyboardController.Host, EmojiView
     }
 
     private fun firstPage(info: EditorInfo) = when (info.inputType and InputType.TYPE_MASK_CLASS) {
-        InputType.TYPE_CLASS_NUMBER, InputType.TYPE_CLASS_PHONE, InputType.TYPE_CLASS_DATETIME -> Page.SYMBOLS
+        InputType.TYPE_CLASS_NUMBER, InputType.TYPE_CLASS_PHONE, InputType.TYPE_CLASS_DATETIME -> Page.NUMBERS
         else -> Page.LETTERS
     }
 

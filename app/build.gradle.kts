@@ -37,6 +37,10 @@ android {
     }
 
     buildTypes {
+        debug {
+            // Misma firma que la versión final: se puede pasar de una a otra sin desinstalar.
+            signingConfigs.findByName("own")?.let { signingConfig = it }
+        }
         release {
             isMinifyEnabled = true
             isShrinkResources = true

@@ -64,10 +64,13 @@ class InputLogic(
 
     fun finish() {
         if (composing.isNotEmpty()) target.finishComposing()
-        learn(0)
+        learn()
         forget()
         memory.reset(0)
     }
+
+    /** La app ha reiniciado el campo sin despedirse: se aprende de lo que hubiera. */
+    fun abandon() = learn()
 
     private fun forget() {
         composing.setLength(0)
@@ -80,7 +83,7 @@ class InputLogic(
     /** El cursor se ha movido por algo ajeno al teclado. */
     fun cursorMoved(position: Int, selection: Boolean) {
         if (composing.isNotEmpty()) target.finishComposing()
-        learn(0)
+        learn()
         forget()
         memory.moveTo(position)
         if (!selection) resume()
@@ -89,7 +92,7 @@ class InputLogic(
 
     fun type(text: String, tap: Tap?, now: Long) {
         if (target.hasSelection()) {
-            learn(0)
+            learn()
             forget()
             target.commit(text)
             memory.reset(memory.absoluteCursor + text.length)
@@ -104,7 +107,7 @@ class InputLogic(
 
     private fun letter(c: Char, tap: Tap?) {
         // Al empezar palabra nueva, la anterior se da por buena.
-        if (composing.isEmpty()) learn(0)
+        if (composing.isEmpty()) learn()
         lastCorrection = null
         autoSpace = false
         if (composing.isEmpty() && insideWord()) {
@@ -209,7 +212,7 @@ class InputLogic(
         lastCorrection = null
         when {
             target.hasSelection() -> {
-                learn(0)
+                learn()
                 forget()
                 target.commit("")
                 memory.reset(memory.absoluteCursor)
@@ -269,7 +272,7 @@ class InputLogic(
             target.finishComposing()
             composing.setLength(0)
         }
-        learn(0)
+        learn()
         forget()
         if (target.enter()) memory.typed('\n', null)
         refresh()
@@ -289,10 +292,9 @@ class InputLogic(
         }
     }
 
-    private fun learn(keep: Int) {
+    private fun learn() {
         if (!traits.learn) return
-        val blames = memory.settle(keep)
-        listener.onLearned(blames)
+        listener.onLearned(memory.settle())
     }
 
     private fun refresh() {

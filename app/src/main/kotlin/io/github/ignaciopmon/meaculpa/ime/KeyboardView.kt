@@ -222,7 +222,14 @@ class KeyboardView(context: Context, palette: Palette) : View(context) {
                 painter.text(canvas, cased(key.label), painted.cx, painted.cy, size, ink)
                 key.hint?.let { painter.text(canvas, it, painted.hintX, painted.hintY, size * 0.38f, p.muted) }
             }
-            KeyKind.SPACE -> painter.text(canvas, spaceLabel, painted.cx, painted.cy, size * 0.52f, p.muted)
+            KeyKind.SPACE -> if (key.width > 2f) {
+                painter.text(canvas, spaceLabel, painted.cx, painted.cy, size * 0.52f, p.muted)
+            } else {
+                val w = 9f * density; val h = 4f * density; val y = painted.cy + h
+                painter.line(canvas, painted.cx - w, y - h, painted.cx - w, y, 1.8f * density, ink)
+                painter.line(canvas, painted.cx - w, y, painted.cx + w, y, 1.8f * density, ink)
+                painter.line(canvas, painted.cx + w, y, painted.cx + w, y - h, 1.8f * density, ink)
+            }
             KeyKind.SHIFT -> painter.icon(
                 canvas,
                 when (shift) { Shift.OFF -> R.drawable.ic_shift; Shift.ON -> R.drawable.ic_shift_on; Shift.LOCK -> R.drawable.ic_shift_lock },

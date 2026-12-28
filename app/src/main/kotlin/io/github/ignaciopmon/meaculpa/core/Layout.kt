@@ -56,7 +56,7 @@ class KeyLayout(val rows: List<List<Key>>) {
     }
 }
 
-enum class Page { LETTERS, SYMBOLS, SYMBOLS_MORE }
+enum class Page { LETTERS, SYMBOLS, SYMBOLS_MORE, NUMBERS }
 
 object Layouts {
     private val ACCENTS = mapOf(
@@ -77,6 +77,25 @@ object Layouts {
         )
         Page.SYMBOLS_MORE -> symbols(
             listOf("~`|•√π÷×¶∆", "£$¥^°={}\\%", "©®™✓[]<>"), "abc", "?123", numberRow,
+        )
+        Page.NUMBERS -> numbers()
+    }
+
+    /** Para campos de números y teléfonos: cinco columnas de teclas grandes. */
+    private fun numbers(): KeyLayout {
+        fun char(c: Char, row: Int, column: Int, alternates: String = "") =
+            Key(c.toString(), KeyKind.CHAR, c.toString(), row, column * 2f, 2f, alternates.map { it.toString() })
+        fun digits(from: Char, row: Int) = List(3) { char(from + it, row, it + 1) }
+        return KeyLayout(
+            listOf(
+                listOf(char('+', 0, 0, "()")) + digits('1', 0) + Key("backspace", KeyKind.BACKSPACE, "", 0, 8f, 2f),
+                listOf(char('-', 1, 0, "/_")) + digits('4', 1) + Key("space", KeyKind.SPACE, "", 1, 8f, 2f),
+                listOf(char('*', 2, 0, "×")) + digits('7', 2) + char('#', 2, 4, "%"),
+                listOf(
+                    Key("page", KeyKind.PAGE, "abc", 3, 0f, 2f), char(',', 3, 1, ":;"), char('0', 3, 2),
+                    char('.', 3, 3, ":/"), Key("enter", KeyKind.ENTER, "", 3, 8f, 2f),
+                ),
+            ),
         )
     }
 

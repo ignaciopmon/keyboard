@@ -55,13 +55,17 @@ class Ui(val context: Context, val palette: Palette) {
     private fun pressable(color: Int, ink: Int, radius: Number) =
         RippleDrawable(ColorStateList.valueOf(alpha(ink, 0.16f)), rounded(color, radius), rounded(-1, radius))
 
-    fun button(label: String, primary: Boolean, onClick: () -> Unit) = text(
-        label, 16f, if (primary) palette.onAccent else palette.text, medium = true,
-    ).apply {
+    fun paintButton(button: TextView, primary: Boolean) {
+        val ink = if (primary) palette.onAccent else palette.text
+        button.setTextColor(ink)
+        button.background = pressable(if (primary) palette.accent else palette.key, ink, 16)
+    }
+
+    fun button(label: String, primary: Boolean, onClick: () -> Unit) = text(label, 16f, medium = true).apply {
         gravity = Gravity.CENTER
         minHeight = dp(52)
         setPadding(dp(20), dp(12), dp(20), dp(12))
-        background = pressable(if (primary) palette.accent else palette.key, if (primary) palette.onAccent else palette.text, 16)
+        paintButton(this, primary)
         isClickable = true
         isFocusable = true
         setOnClickListener { onClick() }

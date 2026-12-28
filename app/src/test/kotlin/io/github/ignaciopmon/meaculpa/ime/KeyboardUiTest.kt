@@ -216,6 +216,15 @@ class KeyboardUiTest : KeyboardController.Host {
         assertEquals(5, field.cursor)
     }
 
+    @Test fun `teclado numerico`() {
+        start(Page.NUMBERS)
+        picture("numeros")
+        for (id in listOf("+", "3", "4", "space", "6", "0", "0")) press(at(id))
+        assertEquals("+34 600", field.text)
+        press(at("page")); type("a")
+        assertEquals("+34 600a", field.text)
+    }
+
     @Test fun `fila de numeros`() {
         brain.settings.numberRow = true
         start()
