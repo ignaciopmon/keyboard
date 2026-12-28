@@ -125,6 +125,18 @@ class Fingers(private val view: () -> KeyboardView) {
         if (lift) { lift(finger); pass(40) }
     }
 
+    /** Repite el trazo de alguien, que va en teclas, a su ritmo. */
+    fun follow(trail: Trail) {
+        fun point(i: Int) = view().painter.toPxX(trail.x[i]) to view().painter.toPxY(trail.y[i])
+        press(point(0))
+        for (i in 1 until trail.size) {
+            pass(maxOf(0, trail.at[i] - trail.at[i - 1]).toLong())
+            down[0] = point(i)
+            send(MotionEvent.ACTION_MOVE)
+        }
+        lift()
+    }
+
     fun tap(text: String, hold: Long = 20, gap: Long = 80) {
         for (c in text) { press(at(c.toString())); pass(hold); lift(); pass(gap) }
     }

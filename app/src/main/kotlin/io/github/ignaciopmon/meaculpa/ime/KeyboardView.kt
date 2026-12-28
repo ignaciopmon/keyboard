@@ -429,6 +429,7 @@ class KeyboardView(context: Context, palette: Palette) : View(context) {
                 }
             }
             KeyKind.BACKSPACE -> {
+                if (glides && lettersShown && x < key.left + EDGE) startTrail(press, at)
                 listener?.onBackspace(false)
                 later(press, 400) { repeatBackspace(press) }
             }
@@ -455,7 +456,7 @@ class KeyboardView(context: Context, palette: Palette) : View(context) {
             if (other.done) continue
             when (other.key.kind) {
                 KeyKind.CHAR, KeyKind.SPACE -> if (other.gliding) endGlide(other) else commit(other)
-                KeyKind.BACKSPACE -> if (other.swept >= 0) {
+                KeyKind.BACKSPACE -> if (other.gliding) endGlide(other) else if (other.swept >= 0) {
                     other.done = true
                     listener?.onSweepDone()
                 }
@@ -508,7 +509,7 @@ class KeyboardView(context: Context, palette: Palette) : View(context) {
     }
 
     private fun move(press: Press, px: Float) {
-        if (press.done) return
+        if (press.done || press.gliding) return
         press.popup?.let {
             press.selected = ((px - press.dragFrom - press.popupLeft) / cellWidth(it.size)).toInt().coerceIn(0, it.size - 1)
             return
@@ -566,12 +567,31 @@ class KeyboardView(context: Context, palette: Palette) : View(context) {
         trail.add(press.x, press.y, 0)
         trailStart = at
         // En mitad de una palabra tecleada, un dedo que resbala no puede pasar por un trazo corto.
-        press.reach = if (at - lastLetterAt < TYPING_MS) GLIDE_FROM_TYPING else GLIDE_FROM
+        press.reach = if (press.key.kind == KeyKind.BACKSPACE) Float.MAX_VALUE else if (at - lastLetterAt < TYPING_MS) GLIDE_FROM_TYPING else GLIDE_FROM
+    }
+
+    /**
+     * Quien apunta a la «m» y cae en el borde de borrar sube enseguida hacia otra letra: no quería llevarse
+     * lo escrito, sino empezar palabra. Lo que ya se haya borrado vuelve.
+     */
+    private fun missed(press: Press, y: Float): Boolean {
+        if (press.key.kind != KeyKind.BACKSPACE || press.repeats > 0 || y > press.key.row - RISE) return false
+        listener?.onSweep(0)
+        listener?.onSweepDone()
+        press.swept = -1
+        return true
+    }
+
+    /** Con las variantes a la vista, irse lejos de ellas es que se estaba pensando la palabra con el dedo ya puesto. */
+    private fun strayed(press: Press, px: Float, py: Float): Boolean {
+        val x = px - press.dragFrom - press.popupLeft
+        val width = press.popup!!.size.let { it * cellWidth(it) }
+        return x < -painter.unitX || x > width + painter.unitX || py > painter.toPxY(press.key.row + 2f)
     }
 
     /** Sigue el dedo [i] de [event], con los puntos que Android ha juntado desde el último aviso. */
     private fun trace(press: Press, event: MotionEvent, i: Int) {
-        if (press.done || press.popup != null) return
+        if (press.done) return
         for (h in 0 until event.historySize) trace(press, event.getHistoricalX(i, h), event.getHistoricalY(i, h), event.getHistoricalEventTime(h))
         trace(press, event.getX(i), event.getY(i), event.eventTime)
     }
@@ -587,8 +607,9 @@ class KeyboardView(context: Context, palette: Palette) : View(context) {
         if (press.gliding) {
             if (inked) ink.add(px, py, at)
             peekSoon()
-        } else if (press.far >= press.reach) {
+        } else if (if (press.popup == null) press.far >= press.reach || missed(press, y) else strayed(press, px, py)) {
             press.gliding = true
+            press.popup = null
             press.action?.let(::removeCallbacks)
             if (inked) {
                 ink.clear()
@@ -626,7 +647,7 @@ class KeyboardView(context: Context, palette: Palette) : View(context) {
         lastShiftAt = NEVER
         if (shiftHeld) shiftHeldTyped = true
         val short = press.far < 1f
-        if (listener?.onGlide(done, short) != true && short) commit(press)
+        if (listener?.onGlide(done, short) != true && short && press.key.char != null) commit(press)
         press.done = true
     }
 
@@ -675,7 +696,7 @@ class KeyboardView(context: Context, palette: Palette) : View(context) {
                 // Mayúsculas mantenidas mientras se escribe: al soltar, vuelve a minúsculas.
                 if (shiftHeldTyped && shift != Shift.LOCK) { shift = Shift.OFF; listener?.onShift(shift) }
             }
-            KeyKind.BACKSPACE -> {
+            KeyKind.BACKSPACE -> if (press.gliding) endGlide(press) else {
                 press.done = true
                 if (press.swept >= 0) listener?.onSweepDone()
             }
@@ -716,6 +737,9 @@ class KeyboardView(context: Context, palette: Palette) : View(context) {
         private const val PEEK_MS = 70L
         /** Anchos de tecla que hay que deslizar desde borrar por cada palabra. */
         private const val SWEEP_STEP = 0.5f
+        /** Hasta dónde se cuela en borrar un dedo que iba a la letra de al lado, y lo que sube cuando iba a ella. */
+        private const val EDGE = 0.35f
+        private const val RISE = 0.3f
         private const val FOOTPRINT_MS = 420L
         private const val CONFESSION_MS = 1300L
         /** Lo que baja la coma para dejar sitio a la carita. */

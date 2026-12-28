@@ -15,7 +15,7 @@ class GlideDump {
         private var bytes = ByteBuffer.allocate(size).order(ByteOrder.LITTLE_ENDIAN)
 
         private fun room(n: Int): ByteBuffer {
-            if (bytes.remaining() < n) bytes = ByteBuffer.allocate(2 * bytes.capacity()).order(ByteOrder.LITTLE_ENDIAN).put(bytes.flip())
+            if (bytes.remaining() < n) bytes = ByteBuffer.allocate(2 * bytes.capacity()).order(ByteOrder.LITTLE_ENDIAN).put(bytes.array(), 0, bytes.position())
             return bytes
         }
 

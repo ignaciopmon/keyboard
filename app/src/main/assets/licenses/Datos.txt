@@ -12,6 +12,10 @@ context/*.bin
     «OpenSubtitles2016: Extracting Large Parallel Corpora from Movie and TV Subtitles», LREC 2016.
   - Tatoeba (https://tatoeba.org), CC BY 2.0 FR (https://creativecommons.org/licenses/by/2.0/fr/).
 
+Pesos para leer los trazos (dentro del programa)
+  Ajustados con trazos de personas de swipe.futo.org, de FUTO, MIT
+  (https://huggingface.co/datasets/futo-org/swipe.futo.org). Los trazos no se distribuyen.
+
 emoji.txt
   googlefonts/emoji-metadata, Apache 2.0 (EmojiMetadata-Apache-2.0.txt).
 

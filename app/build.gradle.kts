@@ -67,6 +67,8 @@ android {
             all {
                 it.maxHeapSize = "2g"
                 it.maxParallelForks = 3
+                // Los trazos de personas de verdad no van en el repositorio.
+                for (name in listOf("trazos", "frases")) providers.systemProperty(name).orNull?.let { value -> it.systemProperty(name, value) }
             }
         }
     }

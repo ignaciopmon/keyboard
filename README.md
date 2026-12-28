@@ -32,6 +32,8 @@ Las palabras y correcciones que ha apuntado se pueden ver y quitar en la app («
 
 Son dedos simulados: sirven para comparar versiones, no para prometer una cifra en tu móvil.
 
+Al escribir deslizando, los trazos de la prueba (`GlideBench`) sí son de verdad: 211 personas que no se usaron para ajustar nada, copiando frases de Wikipedia. De las palabras del diccionario acierta a la primera el 92 % en español y el 86 % en inglés, y la buena está entre las cuatro primeras el 97 % y el 90 % de las veces. También aprende por dónde pasas tú en cada letra, pero eso apenas cambia el resultado.
+
 ![El mapa de los pulgares y el entrenamiento](docs/app.png)
 
 ## Qué incluye
@@ -41,16 +43,17 @@ Son dedos simulados: sirven para comparar versiones, no para prometer una cifra 
 - **Traducir mientras escribes**, dentro del móvil. La primera vez hay que bajar cada idioma (unos 36 MB).
 - **Dictado** con el reconocedor de voz que tenga el móvil.
 - **Emojis** con buscador, símbolos, teclado numérico y fila de números opcional.
+- **Escribir deslizando**: pasa el dedo de letra en letra sin levantarlo. La palabra se va viendo en la barra; si no es la que querías, toca otra. Desde borrar hacia la izquierda se quitan palabras enteras.
 - Mantener pulsada una tecla da acentos y cifras; deslizar por la barra espaciadora mueve el cursor.
 - Tildes automáticas («manana» → «mañana»), temas claro, oscuro y negro, y colores del fondo de pantalla (Android 12 o posterior).
 
-No tiene escritura deslizando, GIF, stickers ni soporte para TalkBack.
+No tiene GIF, stickers ni soporte para TalkBack.
 
 ## Privacidad
 
 Lo que escribes se queda en el móvil. Se guarda, en el almacenamiento privado de la app:
 
-- de los toques, medias y recuentos por tecla;
+- de los toques y de los trazos, medias y recuentos por tecla;
 - de las palabras, cuáles usas, cuál sueles poner detrás de cuál, qué corriges y qué rechazas, sin fechas ni dónde las escribiste;
 - los emojis y emoticonos recientes;
 - lo que copias, durante una hora, y lo que fijas.
@@ -86,6 +89,7 @@ Sin configurar nada se firma con la clave de depuración de tu ordenador. Para q
 
 - Frecuencias de palabras de [wordfreq](https://github.com/rspeer/wordfreq) (datos CC BY-SA 4.0), filtradas con los diccionarios de hunspell. Los archivos de `app/src/main/assets/dict` se distribuyen también bajo CC BY-SA 4.0.
 - Qué palabra sigue a cuál (`assets/context`): recuentos sacados de [OpenSubtitles](https://www.opensubtitles.org) a través de [OPUS](https://opus.nlpl.eu/OpenSubtitles-v2018.php) (Lison y Tiedemann, 2016) y de [Tatoeba](https://tatoeba.org) (CC BY 2.0 FR). Las frases de las pruebas (`frases-*.txt`) son de Tatoeba, en minúsculas y sin puntuación.
+- Los pesos con los que se leen los trazos (`core/GlideWeights.kt`) se ajustaron con trazos de personas publicados en [swipe.futo.org](https://huggingface.co/datasets/futo-org/swipe.futo.org) (FUTO, MIT), que no están en el repositorio; `tools/glide` los rehace.
 - Lista de emojis de [googlefonts/emoji-metadata](https://github.com/googlefonts/emoji-metadata) (Apache 2.0) y sus nombres en español de [CLDR](https://cldr.unicode.org) (Unicode License V3).
 - Traducción: ML Kit de Google, sujeta a [sus condiciones](https://developers.google.com/ml-kit/terms).
 - Letra [Google Sans Flex](https://fonts.google.com/specimen/Google+Sans+Flex) (OFL 1.1) e iconos Material Symbols (Apache 2.0); las licencias están en `assets/licenses`, y la procedencia de los datos, en `Datos.txt`.
