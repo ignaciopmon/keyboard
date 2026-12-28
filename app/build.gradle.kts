@@ -59,7 +59,7 @@ android {
             isIncludeAndroidResources = true
             all {
                 it.maxHeapSize = "2g"
-                it.maxParallelForks = 2
+                it.maxParallelForks = 3
             }
         }
     }

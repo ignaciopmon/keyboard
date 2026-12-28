@@ -94,6 +94,7 @@ class InputLogic(
         glued = false
         autoSpace = false
         lastSpaceAt = 0
+        dictating = false
     }
 
     /** Se ha borrado lo aprendido: los toques recientes ya no deben enseñar nada. */
@@ -252,8 +253,41 @@ class InputLogic(
         composing.setLength(0)
     }
 
+    /** Texto que no sale de las teclas: algo pegado, un emoji del panel… No enseña nada de los toques. */
+    fun insert(text: String) {
+        settleHere()
+        put(text, null)
+        refresh()
+    }
+
+    /** Lo que se va oyendo al dictar; con [done] queda escrito. */
+    fun dictate(text: String, done: Boolean) {
+        if (!dictating) settleHere()
+        dictating = !done
+        if (done) target.commit(text) else target.compose(text)
+        if (done) memory.reset(memory.absoluteCursor + text.length)
+        refresh()
+    }
+
+    private var dictating = false
+
+    /** Cierra lo que haya a medias sin tocarlo. */
+    private fun settleHere() {
+        if (composing.isNotEmpty()) target.finishComposing()
+        learn()
+        forget()
+        if (target.hasSelection()) memory.reset(memory.absoluteCursor)
+    }
+
     fun pick(word: String) {
-        if (composing.isEmpty()) return
+        if (composing.isEmpty()) {
+            // Predicción: la palabra siguiente, sin haber tecleado nada.
+            target.batch { put("$word ", null) }
+            autoSpace = true
+            if (traits.learn) listener.onWordDone(word)
+            refresh()
+            return
+        }
         target.batch {
             val typed = composing.toString()
             target.commit(word)

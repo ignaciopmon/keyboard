@@ -2,7 +2,24 @@
 <resources>
     <string name="app_name">Mea Culpa</string>
     <string name="tagline">El teclado que se echa la culpa de tus erratas.</string>
+    <string name="strip">Sugerencias y accesos</string>
     <string name="emoji_panel">Emojis</string>
+
+    <string name="shortcut_clipboard">Portapapeles</string>
+    <string name="shortcut_translate">Traducir</string>
+    <string name="shortcut_undo">Deshacer</string>
+    <string name="redo">Rehacer</string>
+    <string name="shortcut_settings">Ajustes</string>
+    <string name="shortcut_edit">Edición de texto</string>
+    <string name="shortcut_emoji">Emojis</string>
+    <string name="shortcut_one_handed">Una mano</string>
+    <string name="shortcut_resize">Cambiar tamaño</string>
+    <string name="shortcut_floating">Flotante</string>
+    <string name="shortcut_theme">Tema</string>
+    <string name="shortcut_incognito">Incógnito</string>
+    <string name="shortcut_keyboards">Cambiar teclado</string>
+    <string name="incognito_on">Incógnito: no aprendo ni guardo nada</string>
+    <string name="incognito_off">Vuelvo a aprender de ti</string>
     <string name="space_name">el espacio</string>
 
     <string-array name="language_names">
@@ -51,8 +68,10 @@
     <string name="confusion">%1$s por %2$s</string>
 
     <string name="section_typing">Escritura</string>
-    <string name="opt_adapt">Moldear las teclas</string>
-    <string name="opt_adapt_text">Si lo quitas, sigue aprendiendo pero las teclas vuelven a ser rectas.</string>
+    <string name="opt_adapt">Adaptar las teclas a mis dedos</string>
+    <string name="opt_adapt_text">Cada tecla responde donde de verdad la pulsas, aunque se dibujen todas iguales.</string>
+    <string name="opt_molded">Ver las teclas moldeadas</string>
+    <string name="opt_molded_text">Dibuja cada tecla con la forma que ha aprendido.</string>
     <string name="opt_correct">Corregir al pulsar espacio</string>
     <string name="opt_correct_text">Borra justo después para recuperar lo que habías escrito.</string>
     <string name="opt_suggest">Mostrar sugerencias</string>

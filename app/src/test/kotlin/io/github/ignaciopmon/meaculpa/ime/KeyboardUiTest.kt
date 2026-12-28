@@ -31,12 +31,12 @@ import java.time.Duration
 class KeyboardUiTest : KeyboardController.Host {
     private lateinit var activity: Activity
     private lateinit var brain: Brain
+    private lateinit var deck: KeyboardDeck
     private lateinit var view: KeyboardView
     private lateinit var controller: KeyboardController
     private val field = FakeField()
     private var opened = ""
 
-    override fun openSettings() { opened += "ajustes " }
     override fun openEmoji() { opened += "emoji " }
     override fun switchKeyboard() { opened += "cambiar " }
     override fun moveCursor(by: Int) {
@@ -52,14 +52,18 @@ class KeyboardUiTest : KeyboardController.Host {
         brain.forget()
         brain.clearPersonal()
         brain.settings.numberRow = false
+        brain.settings.molded = true
         build(Theme.LIGHT)
     }
 
     private fun build(theme: Theme) {
-        view = KeyboardView(activity, Palettes.of(activity, theme, false))
+        deck = KeyboardDeck(activity, Palettes.of(activity, theme, false))
+        view = deck.keys
+        deck.strip.shortcuts = brain.settings.shortcuts.take(Settings.STRIP_SIZE)
         controller = KeyboardController(activity, brain, field, this)
         controller.view = view
-        activity.setContentView(view, android.view.ViewGroup.LayoutParams(-1, -2))
+        controller.strip = deck.strip
+        activity.setContentView(deck, android.view.ViewGroup.LayoutParams(-1, -2))
         start()
     }
 
@@ -92,7 +96,7 @@ class KeyboardUiTest : KeyboardController.Host {
         for (c in text) press(if (c == ' ') at("space", 0f, dy) else if (c == '<') at("backspace") else at(c.toString(), dx, dy))
     }
 
-    private fun picture(name: String, of: View = view): Bitmap {
+    private fun picture(name: String, of: View = deck): Bitmap {
         val bitmap = Bitmap.createBitmap(of.width, of.height, Bitmap.Config.ARGB_8888)
         of.draw(Canvas(bitmap))
         File("build/pictures").mkdirs()
@@ -200,8 +204,7 @@ class KeyboardUiTest : KeyboardController.Host {
         press(at("space")); type("y")
         assertEquals("son 5€ y", field.text)
         press(at("page")); press(at("more")); picture("simbolos-2")
-        press(at("page")); press(at("emoji"))
-        press(at("space"), 700)
+        press(at("page")); press(at("emoji")); press(at("space"), 700)
         assertEquals("emoji cambiar ", opened)
     }
 
@@ -268,13 +271,25 @@ class KeyboardUiTest : KeyboardController.Host {
 
     @Test fun `elegir sugerencia con la ultima letra aun pulsada`() {
         type("murciel")
-        val word = view.suggestions.words[0]
-        val x = view.width / 2f to 20f * activity.resources.displayMetrics.density
+        val strip = deck.strip
+        val word = strip.suggestions.words[0]
         val a = at("a")
-        view.draw(Canvas(Bitmap.createBitmap(view.width, view.height, Bitmap.Config.ARGB_8888)))
-        val shown = view.suggestions.correction ?: view.suggestions.typed
-        down(0 to a); down(0 to a, 1 to x)
-        event(MotionEvent.ACTION_POINTER_UP or (1 shl MotionEvent.ACTION_POINTER_INDEX_SHIFT), 0 to a, 1 to x)
+        picture("sugerencias-a-medias")
+        val shown = strip.suggestions.correction ?: strip.suggestions.typed
+        strip.listener = object : StripView.Listener {
+            override fun onStripTouched() = view.flush()
+            override fun onMenu() = Unit
+            override fun onMic() = Unit
+            override fun onShortcut(shortcut: Shortcut) = Unit
+            override fun onPick(word: String) = controller.pick(word)
+            override fun onHoldWord(word: String) = Unit
+            override fun onHoldShortcut(shortcut: Shortcut) = Unit
+        }
+        down(0 to a)
+        for (action in listOf(MotionEvent.ACTION_DOWN, MotionEvent.ACTION_UP)) {
+            val now = SystemClock.uptimeMillis()
+            strip.dispatchTouchEvent(MotionEvent.obtain(now, now, action, strip.width / 2f, strip.height / 2f, 0))
+        }
         event(MotionEvent.ACTION_UP, 0 to a); pass(80)
         assertEquals("$shown ", field.text)
         assertNotNull(word)
@@ -284,7 +299,7 @@ class KeyboardUiTest : KeyboardController.Host {
         brain.settings.suggest = false
         start()
         type("manana")
-        assertTrue(view.suggestions.words.isEmpty())
+        assertTrue(deck.strip.suggestions.words.isEmpty())
         type(" ")
         assertEquals("mañana ", field.text)
         brain.settings.suggest = true
@@ -312,11 +327,11 @@ class KeyboardUiTest : KeyboardController.Host {
     }
 
     @Test fun `el margen de la barra de navegacion agranda el teclado`() {
-        val before = view.height
+        val before = deck.height
         val row = view.painter.unitY
-        view.bottomInset = 126
+        deck.bottomInset = 126
         pass(50)
-        assertEquals(before + 126, view.height)
+        assertEquals(before + 126, deck.height)
         assertEquals(row, view.painter.unitY, 0.5f)
     }
 
@@ -412,5 +427,26 @@ class KeyboardUiTest : KeyboardController.Host {
         assertTrue(saved, "iPhono" in saved)
         assertTrue(saved, "ekane" !in saved)
         assertEquals(1, brain.personalCount)
+    }
+
+    // --- Aspecto ------------------------------------------------------------------------------------
+
+    @Test fun `parecido a las capturas de referencia`() {
+        brain.settings.molded = false
+        for (theme in listOf(Theme.LIGHT, Theme.DARK)) {
+            build(theme)
+            press(at("shift")); press(at("shift"))
+            pass(100)
+            picture("aspecto-${theme.name.lowercase()}")
+        }
+        brain.settings.keyShape = KeyShape.ROUND
+        build(Theme.LIGHT); type("afternoon"); picture("aspecto-pildoras")
+        brain.settings.keyShape = KeyShape.CLASSIC
+        brain.settings.emojiKey = false
+        build(Theme.DARK); picture("aspecto-coma")
+        val q = at("e")
+        event(MotionEvent.ACTION_DOWN, 0 to q); pass(20); picture("globo"); pass(400); picture("globo-variantes")
+        event(MotionEvent.ACTION_CANCEL, 0 to q)
+        brain.settings.emojiKey = true
     }
 }

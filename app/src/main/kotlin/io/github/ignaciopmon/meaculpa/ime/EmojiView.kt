@@ -117,7 +117,7 @@ class EmojiView(context: Context, palette: Palette, private val settings: Settin
         val p = painter.palette
         val cy = viewport + barHeight / 2
         val side = 56f * density
-        painter.text(canvas, "abc", side / 2, cy, 16f * density, p.text, KeyboardPainter.MEDIUM)
+        painter.text(canvas, "ABC", side / 2, cy, 16f * density, p.text, painter.medium)
         painter.icon(canvas, R.drawable.ic_backspace, width - side / 2, cy, 21f * density, p.text)
         val list = all()
         val w = (width - 2 * side) / max(1, list.size)
@@ -291,4 +291,21 @@ class EmojiView(context: Context, palette: Palette, private val settings: Settin
                 .also { cached = it }
         }
     }
+}
+
+/** El panel de emojis dentro del teclado. */
+class EmojiPanel(context: Context, private val desk: Desk) : Panel, EmojiView.Listener {
+    override val view = EmojiView(context, desk.palette, desk.settings)
+    override val coversStrip = true
+
+    init { view.listener = this }
+
+    override fun onOpen() {
+        view.remembers = desk.remembers
+        view.open()
+    }
+
+    override fun onEmoji(emoji: String) = desk.insert(emoji)
+    override fun onBackspace(repeating: Boolean) = desk.backspace(repeating)
+    override fun onLetters() = desk.show(Place.KEYS)
 }

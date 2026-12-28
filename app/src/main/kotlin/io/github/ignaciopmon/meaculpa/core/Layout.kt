@@ -65,19 +65,17 @@ object Layouts {
     )
 
     private val SYMBOL_ALTERNATES = mapOf(
+        "," to ";:", "." to "…·", ";" to ":", "_" to "–—", "&" to "§", "=" to "≠≈∞", "<" to "≤«", ">" to "≥»",
         ":" to ";", "€" to "$£¥", "?" to "¿", "!" to "¡", "-" to "–—_", "\"" to "“”«»",
         "'" to "‘’`", "(" to "[{<", ")" to "]}>", "+" to "±×", "/" to "\\|", "0" to "º∞", "1" to "½¼¹", "2" to "²", "3" to "³¾",
         "%" to "‰", "*" to "†•",
     )
 
-    fun of(page: Page, numberRow: Boolean): KeyLayout = when (page) {
-        Page.LETTERS -> letters(numberRow)
-        Page.SYMBOLS -> symbols(
-            listOf("1234567890", "@#€&-+*()/", "_\"':¿?¡!"), "abc", "=\\<", numberRow,
-        )
-        Page.SYMBOLS_MORE -> symbols(
-            listOf("~`|•√π÷×¶∆", "£$¥^°={}\\%", "©®™✓[]<>"), "abc", "?123", numberRow,
-        )
+    /** Con [emojiKey] hay tecla de emojis junto a la barra; sin ella, la barra ocupa su sitio. */
+    fun of(page: Page, numberRow: Boolean, emojiKey: Boolean = true): KeyLayout = when (page) {
+        Page.LETTERS -> letters(numberRow, emojiKey)
+        Page.SYMBOLS -> symbols(listOf("1234567890", "@#€_&-+()/", "*\"':;!?"), "=\\<", ",.", numberRow)
+        Page.SYMBOLS_MORE -> symbols(listOf("~`|•√π÷×§∆", "£¢$¥^°={}\\", "%©®™✓[]"), "?123", "<>", numberRow)
         Page.NUMBERS -> numbers()
     }
 
@@ -92,14 +90,14 @@ object Layouts {
                 listOf(char('-', 1, 0, "/_")) + digits('4', 1) + Key("space", KeyKind.SPACE, "", 1, 8f, 2f),
                 listOf(char('*', 2, 0, "×")) + digits('7', 2) + char('#', 2, 4, "%"),
                 listOf(
-                    Key("page", KeyKind.PAGE, "abc", 3, 0f, 2f), char(',', 3, 1, ":;"), char('0', 3, 2),
+                    Key("page", KeyKind.PAGE, "ABC", 3, 0f, 2f), char(',', 3, 1, ":;"), char('0', 3, 2),
                     char('.', 3, 3, ":/"), Key("enter", KeyKind.ENTER, "", 3, 8f, 2f),
                 ),
             ),
         )
     }
 
-    fun letters(numberRow: Boolean): KeyLayout {
+    fun letters(numberRow: Boolean, emojiKey: Boolean = true): KeyLayout {
         val rows = mutableListOf<List<Key>>()
         if (numberRow) rows += charRow("1234567890", rows.size, 0f)
         val top = "qwertyuiop"
@@ -113,21 +111,24 @@ object Layouts {
         rows += listOf(Key("shift", KeyKind.SHIFT, "", r, 0f, 1.5f)) +
             charRow("zxcvbnm", r, 1.5f) +
             Key("backspace", KeyKind.BACKSPACE, "", r, 8.5f, 1.5f)
-        rows += bottomRow(rows.size, "?123")
+        rows += bottomRow(rows.size, "?123", emojiKey)
         return KeyLayout(rows)
     }
 
-    private fun symbols(chars: List<String>, letters: String, more: String, numberRow: Boolean): KeyLayout {
+    private fun symbols(chars: List<String>, more: String, sides: String, numberRow: Boolean): KeyLayout {
         val rows = mutableListOf<List<Key>>()
         // Con fila de números el teclado tiene cinco filas: se rellena para no cambiar de alto.
         if (numberRow) rows += charRow(if (more == "?123") "¹²³⁴⁵⁶⁷⁸⁹⁰" else "[]{}<>\\|~^", 0, 0f)
         rows += charRow(chars[0], rows.size, 0f)
         rows += charRow(chars[1], rows.size, 0f)
         val r = rows.size
-        rows += listOf(Key("more", KeyKind.PAGE, more, r, 0f, 1f)) +
-            charRow(chars[2], r, 1f) +
-            Key("backspace", KeyKind.BACKSPACE, "", r, 9f, 1f)
-        rows += bottomRow(rows.size, letters)
+        rows += listOf(Key("more", KeyKind.PAGE, more, r, 0f, 1.5f)) +
+            charRow(chars[2], r, 1.5f) +
+            Key("backspace", KeyKind.BACKSPACE, "", r, 8.5f, 1.5f)
+        val b = rows.size
+        rows += listOf(Key("page", KeyKind.PAGE, "ABC", b, 0f, 1.5f)) + charRow(sides.take(1), b, 1.5f) +
+            listOf(Key("pad", KeyKind.PAGE, "12\n34", b, 2.5f, 1f), Key("space", KeyKind.SPACE, "", b, 3.5f, 4f)) +
+            charRow(sides.drop(1), b, 7.5f) + Key("enter", KeyKind.ENTER, "", b, 8.5f, 1.5f)
         return KeyLayout(rows)
     }
 
@@ -136,11 +137,11 @@ object Layouts {
         Key(c.toString(), KeyKind.CHAR, c.toString(), row, left + i, 1f, alternates.map { it.toString() })
     }
 
-    private fun bottomRow(row: Int, pageLabel: String) = listOf(
+    private fun bottomRow(row: Int, pageLabel: String, emojiKey: Boolean) = listOfNotNull(
         Key("page", KeyKind.PAGE, pageLabel, row, 0f, 1.5f),
         Key(",", KeyKind.CHAR, ",", row, 1.5f, 1f, listOf(";", ":", "¿", "¡", "(", ")", "\"")),
-        Key("emoji", KeyKind.EMOJI, "", row, 2.5f, 1f),
-        Key("space", KeyKind.SPACE, "", row, 3.5f, 4f),
+        if (emojiKey) Key("emoji", KeyKind.EMOJI, "", row, 2.5f, 1f) else null,
+        if (emojiKey) Key("space", KeyKind.SPACE, "", row, 3.5f, 4f) else Key("space", KeyKind.SPACE, "", row, 2.5f, 5f),
         Key(".", KeyKind.CHAR, ".", row, 7.5f, 1f, listOf("?", "!", "…", "-", "@", "#", "/")),
         Key("enter", KeyKind.ENTER, "", row, 8.5f, 1.5f),
     )

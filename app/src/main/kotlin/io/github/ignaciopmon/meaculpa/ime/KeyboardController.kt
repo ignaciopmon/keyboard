@@ -13,7 +13,9 @@ import io.github.ignaciopmon.meaculpa.core.Key
 import io.github.ignaciopmon.meaculpa.core.KeyKind
 import io.github.ignaciopmon.meaculpa.core.KeyLayout
 import io.github.ignaciopmon.meaculpa.core.Layouts
+import io.github.ignaciopmon.meaculpa.core.LocalField
 import io.github.ignaciopmon.meaculpa.core.Page
+import io.github.ignaciopmon.meaculpa.core.Route
 import io.github.ignaciopmon.meaculpa.core.Suggestions
 import io.github.ignaciopmon.meaculpa.core.Tap
 import io.github.ignaciopmon.meaculpa.core.TextTarget
@@ -23,19 +25,19 @@ import io.github.ignaciopmon.meaculpa.core.TypingMemory
 class KeyboardController(
     private val context: Context,
     private val brain: Brain,
-    private val target: TextTarget,
+    private val app: TextTarget,
     private val host: Host,
 ) : KeyboardView.Listener, InputListener {
     interface Host {
-        fun openSettings()
         fun openEmoji()
         fun switchKeyboard()
         fun moveCursor(by: Int)
     }
 
     private val settings = brain.settings
+    private val target = Route(app)
     private var profile = brain.portrait
-    private var letters: KeyLayout = Layouts.of(Page.LETTERS, settings.numberRow)
+    private var letters: KeyLayout = Layouts.of(Page.LETTERS, settings.numberRow, settings.emojiKey)
     private var layouts = mapOf(Page.LETTERS to letters)
     private var page = Page.LETTERS
     private var geometry = Geometry(letters)
@@ -67,6 +69,7 @@ class KeyboardController(
             field = value
             value?.listener = this
         }
+    var strip: StripView? = null
 
     init { brain.observe(onBrainChange) }
 
@@ -79,8 +82,8 @@ class KeyboardController(
         lastStart = Start(traits, landscape, action)
         brain.ensurePersonal()
         profile = brain.profile(landscape)
-        letters = Layouts.of(Page.LETTERS, settings.numberRow)
-        layouts = Page.entries.associateWith { if (it == Page.LETTERS) letters else Layouts.of(it, settings.numberRow) }
+        letters = Layouts.of(Page.LETTERS, settings.numberRow, settings.emojiKey)
+        layouts = Page.entries.associateWith { if (it == Page.LETTERS) letters else Layouts.of(it, settings.numberRow, settings.emojiKey) }
         memory = newMemory()
         logic = InputLogic(target, memory, this) { decoder }
         knownTaps = profile.stats.taps
@@ -88,9 +91,7 @@ class KeyboardController(
         page = firstPage
         view?.apply {
             enterAction = action
-            vibrate = settings.vibrate
-            footprints = settings.footprints
-            heightPercent = settings.height
+            dress(settings)
             spaceLabel = languageLabel()
         }
         lettersGeometry = geometryOf(letters)
@@ -101,7 +102,7 @@ class KeyboardController(
                 // Para corregir hace falta seguir la palabra aunque no se enseñen sugerencias.
                 suggest = traits.suggest && (settings.suggest || settings.correct),
                 correct = traits.correct && settings.correct,
-                learn = traits.learn,
+                learn = traits.learn && !settings.incognito,
                 spaceAfterPunctuation = traits.spaceAfterPunctuation,
             ),
             cursor,
@@ -113,6 +114,26 @@ class KeyboardController(
     fun settingsChanged(cursor: Int) {
         val last = lastStart ?: return
         start(last.traits, cursor, last.landscape, page, last.action)
+    }
+
+    /**
+     * Lo que se teclea pasa a escribirse en [field] en vez de en la app; con null, vuelve a la app,
+     * con el cursor en [cursor].
+     */
+    fun redirect(field: LocalField?, cursor: Int = 0) {
+        logic.finish()
+        target.to = field ?: app
+        val last = lastStart
+        if (field == null) {
+            if (last != null) settingsChanged(cursor)
+            return
+        }
+        logic.start(
+            FieldTraits(suggest = settings.suggest || settings.correct, correct = settings.correct, learn = last?.traits?.learn != false && !settings.incognito),
+            field.cursor,
+        )
+        turn(Page.LETTERS)
+        updateShift(keepLock = false)
     }
 
     fun finish() {
@@ -171,6 +192,16 @@ class KeyboardController(
 
     fun typeEmoji(emoji: String) = logic.type(emoji, null, SystemClock.uptimeMillis())
 
+    fun insert(text: String) {
+        logic.insert(text)
+        updateShift()
+    }
+
+    fun dictate(text: String, done: Boolean) {
+        logic.dictate(text, done)
+        if (done) updateShift()
+    }
+
     override fun onBackspace(repeating: Boolean) {
         logic.backspace(repeating)
         updateShift()
@@ -192,6 +223,7 @@ class KeyboardController(
             KeyKind.EMOJI -> host.openEmoji()
             KeyKind.PAGE -> turn(
                 when {
+                    key.id == "pad" -> Page.NUMBERS
                     key.id == "page" && page == Page.LETTERS -> Page.SYMBOLS
                     key.id == "page" -> Page.LETTERS
                     page == Page.SYMBOLS -> Page.SYMBOLS_MORE
@@ -202,19 +234,20 @@ class KeyboardController(
         }
     }
 
-    override fun onPick(word: String) {
+    override fun onEmoji() = host.openEmoji()
+
+    fun pick(word: String) {
         logic.pick(word)
         updateShift()
     }
 
-    override fun onSettings() = host.openSettings()
     override fun onSwitchKeyboard() = host.switchKeyboard()
     override fun onMoveCursor(by: Int) = host.moveCursor(by)
 
     // --- Aprendizaje ------------------------------------------------------------------------------
 
     override fun onSuggestions(suggestions: Suggestions) {
-        view?.suggestions = if (settings.suggest) suggestions else Suggestions.NONE
+        strip?.suggestions = if (settings.suggest) suggestions else Suggestions.NONE
     }
 
     override fun onLearned(blames: List<Blame>) {
@@ -224,7 +257,10 @@ class KeyboardController(
         knownBlames = stats.blames
         lettersGeometry = geometryOf(letters)
         if (page == Page.LETTERS) show(animate = true)
-        if (blames.isNotEmpty() && settings.confess) view?.confess(blames, apologyFor(blames.last()))
+        if (blames.isNotEmpty() && settings.confess) {
+            strip?.say(apologyFor(blames.last()))
+            if (settings.molded || settings.footprints) view?.confess(blames)
+        }
         brain.learned(profile)
     }
 

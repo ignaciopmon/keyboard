@@ -104,10 +104,13 @@ class Geometry(val layout: KeyLayout, val fits: Array<KeyFit>) {
         val x0 = corner(row, index, edge)
         val x1 = corner(row, index + 1, edge)
         val straight = edge == 0 || edge == layout.rowCount
-        val steps = if (straight) 1 else Math.ceil(((x1 - x0) / 0.2f).toDouble()).toInt().coerceAtLeast(1)
-        val out = FloatArray(2 * (steps + 1))
-        for (i in 0..steps) {
-            val x = x0 + (x1 - x0) * i / steps
+        val steps = if (straight) 1 else Math.ceil(((x1 - x0) / 0.08f).toDouble()).toInt().coerceAtLeast(1)
+        val at = (0..steps).map { x0 + (x1 - x0) * it / steps }
+        // Donde la curva de una fila se quiebra hace falta un punto, o lo dibujado no sería lo que se pulsa.
+        val bends = if (straight) emptyList() else (profiles[edge - 1].x + profiles[edge].x).filter { it > x0 + 0.01f && it < x1 - 0.01f }
+        val xs = (at + bends).sorted()
+        val out = FloatArray(2 * xs.size)
+        xs.forEachIndexed { i, x ->
             out[2 * i] = x
             out[2 * i + 1] = rowEdge(edge, x)
         }

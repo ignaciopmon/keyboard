@@ -18,23 +18,28 @@ import android.view.WindowInsetsController
 import android.view.inputmethod.EditorInfo
 import android.view.inputmethod.InputMethodManager
 import android.widget.FrameLayout
+import io.github.ignaciopmon.meaculpa.R
 import io.github.ignaciopmon.meaculpa.app.MainActivity
 import io.github.ignaciopmon.meaculpa.core.FieldTraits
 import io.github.ignaciopmon.meaculpa.core.Page
 
-class MeaCulpaService : InputMethodService(), KeyboardController.Host, EmojiView.Listener {
+class MeaCulpaService : InputMethodService(), KeyboardController.Host, StripView.Listener, Desk {
     private lateinit var brain: Brain
     private lateinit var target: EditorTarget
     private lateinit var controller: KeyboardController
-    private var keyboard: KeyboardView? = null
-    private var emoji: EmojiView? = null
+    private var deck: KeyboardDeck? = null
+    private val panels = HashMap<Place, Panel>()
+    private var translation: TranslateBar? = null
+    private lateinit var editing: Editing
+    private lateinit var dictation: Dictation
     private var painted: Palette? = null
     private lateinit var configuration: Configuration
 
     /** Los ajustes se prueban en la misma pantalla en la que se cambian: se aplican al momento. */
     private val onSetting = SharedPreferences.OnSharedPreferenceChangeListener { _, name ->
         if (name != Settings.EMOJI && isInputViewShown) {
-            if (painted != palette()) restyle() else controller.settingsChanged(target.position)
+            if (painted != palette()) restyle() else if (translation == null) controller.settingsChanged(target.position)
+            dressStrip()
         }
     }
 
@@ -44,12 +49,18 @@ class MeaCulpaService : InputMethodService(), KeyboardController.Host, EmojiView
         brain = Brain.get(this)
         target = EditorTarget({ currentInputConnection }, ::sendDownUpKeyEvents)
         controller = KeyboardController(this, brain, target, this)
+        editing = Editing { currentInputConnection }
+        dictation = Dictation(this, this, object : Dictation.Listener {
+            override fun onListening(on: Boolean) { deck?.strip?.listening = on }
+            override fun onHeard(text: String, done: Boolean) = controller.dictate(text, done)
+        })
         brain.settings.prefs.registerOnSharedPreferenceChangeListener(onSetting)
     }
 
     override fun onDestroy() {
         brain.settings.prefs.unregisterOnSharedPreferenceChangeListener(onSetting)
         main.removeCallbacks(nudge)
+        dictation.stop()
         controller.dispose()
         super.onDestroy()
     }
@@ -65,7 +76,7 @@ class MeaCulpaService : InputMethodService(), KeyboardController.Host, EmojiView
         val onlyTheme = configuration.diff(newConfig) and REPAINT.inv() == 0
         configuration = Configuration(newConfig)
         if (!onlyTheme) super.onConfigurationChanged(newConfig)
-        if (keyboard != null && painted != palette()) restyle()
+        if (deck != null && painted != palette()) restyle()
         if (Build.VERSION.SDK_INT >= 36 && isInputViewShown) NUDGES.forEach { main.postDelayed(nudge, it) }
     }
 
@@ -75,24 +86,25 @@ class MeaCulpaService : InputMethodService(), KeyboardController.Host, EmojiView
      * vuelve a aplicarle la visibilidad que toca.
      */
     private val main = Handler(Looper.getMainLooper())
-    private val nudge = Runnable { keyboard?.let { it.slack = 1 - it.slack } }
+    private val nudge = Runnable { deck?.let { it.slack = 1 - it.slack } }
 
     private fun restyle() {
-        val remembers = emoji?.remembers ?: true
         setInputView(onCreateInputView())
-        emoji?.remembers = remembers
         if (isInputViewShown) controller.settingsChanged(target.position)
     }
 
     override fun onCreateInputView(): View {
         val palette = palette()
         painted = palette
-        val keys = KeyboardView(this, palette)
-        val panel = EmojiView(this, palette, brain.settings).apply { visibility = View.GONE }
-        panel.listener = this
-        keyboard = keys
-        emoji = panel
-        controller.view = keys
+        dictation.stop()
+        endTranslation()
+        panels.clear()
+        val deck = KeyboardDeck(this, palette)
+        this.deck = deck
+        deck.strip.listener = this
+        controller.view = deck.keys
+        controller.strip = deck.strip
+        dressStrip()
         paintNavigationBar(palette)
         return object : FrameLayout(this) {
             // Si se crea con la ventana ya abierta (otro tema), nadie le dice cuánto mide la barra.
@@ -100,26 +112,29 @@ class MeaCulpaService : InputMethodService(), KeyboardController.Host, EmojiView
                 super.onAttachedToWindow()
                 requestApplyInsets()
             }
-
-            // El panel de emojis ocupa justo el sitio del teclado para que nada salte.
-            override fun onMeasure(widthSpec: Int, heightSpec: Int) {
-                keys.measure(widthSpec, heightSpec)
-                super.onMeasure(widthSpec, MeasureSpec.makeMeasureSpec(keys.measuredHeight, MeasureSpec.EXACTLY))
-            }
         }.apply {
-            addView(keys)
-            addView(panel)
+            addView(deck)
             setOnApplyWindowInsetsListener { _, insets ->
-                val bottom = if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.R) {
+                deck.bottomInset = if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.R) {
                     insets.getInsets(WindowInsets.Type.systemBars()).bottom
                 } else {
                     @Suppress("DEPRECATION") insets.systemWindowInsetBottom
                 }
-                keys.bottomInset = bottom
-                panel.bottomInset = bottom
                 insets
             }
         }
+    }
+
+    private fun dressStrip() {
+        val strip = deck?.strip ?: return
+        strip.vibrate = settings.vibrate
+        strip.shortcuts = settings.shortcuts.take(Settings.STRIP_SIZE)
+        strip.active = setOfNotNull(
+            Shortcut.TRANSLATE.takeIf { translation != null },
+            Shortcut.INCOGNITO.takeIf { settings.incognito },
+            Shortcut.ONE_HANDED.takeIf { settings.hand != Hand.BOTH },
+            Shortcut.FLOATING.takeIf { settings.floating },
+        )
     }
 
     @Suppress("DEPRECATION")
@@ -148,13 +163,17 @@ class MeaCulpaService : InputMethodService(), KeyboardController.Host, EmojiView
         // cuanto se sepa, Android vuelve a llamar.
         if (info == null) return
         if (painted != palette()) setInputView(onCreateInputView())
-        onLetters()
-        emoji?.remembers = !EditorTarget.isPassword(info) && !EditorTarget.isIncognito(info)
+        endTranslation()
+        show(Place.KEYS)
+        dressStrip()
         val landscape = resources.configuration.orientation == Configuration.ORIENTATION_LANDSCAPE
         controller.start(traits(info), target.position, landscape, firstPage(info), EditorTarget.action(info))
     }
 
     override fun onFinishInputView(finishingInput: Boolean) {
+        dictation.stop()
+        endTranslation()
+        show(Place.KEYS)
         controller.finish()
         super.onFinishInputView(finishingInput)
     }
@@ -186,7 +205,8 @@ class MeaCulpaService : InputMethodService(), KeyboardController.Host, EmojiView
         super.onUpdateSelection(oldStart, oldEnd, start, end, composingStart, composingEnd)
         // Con el teclado escondido también hay que saber por dónde va el cursor.
         val foreign = target.observe(oldStart, oldEnd, start, end)
-        if (foreign && isInputViewShown) controller.cursorMoved(start, start != end)
+        if (!foreign || !isInputViewShown) return
+        translation?.restart() ?: controller.cursorMoved(start, start != end)
     }
 
     /** En horizontal también se ve la app: nada de editor a pantalla completa. */
@@ -194,36 +214,121 @@ class MeaCulpaService : InputMethodService(), KeyboardController.Host, EmojiView
 
     // --- Lo que pide el teclado -------------------------------------------------------------------
 
-    override fun openSettings() {
-        // Antes del primer desbloqueo la app todavía no se puede abrir.
+    override val settings get() = brain.settings
+    override val palette get() = painted ?: palette()
+    override val editor: EditorInfo? get() = currentInputEditorInfo
+    override val remembers get() = !settings.incognito && editor?.let { !EditorTarget.isPassword(it) && !EditorTarget.isIncognito(it) } == true
+
+    override fun show(place: Place) {
+        val deck = deck ?: return
+        dictation.stop()
+        deck.panel = if (place == Place.KEYS) null else panels.getOrPut(place) { create(place) }
+    }
+
+    private fun create(place: Place): Panel = when (place) {
+        Place.KEYS -> error("Las teclas no son un panel")
+        Place.SHORTCUTS -> ShortcutsPanel(this, this)
+        Place.CLIPBOARD -> ClipboardPanel(this, this)
+        Place.EDITING -> EditPanel(this, this)
+        Place.EMOJI -> EmojiPanel(this, this)
+    }
+
+    override fun run(shortcut: Shortcut) {
+        when (shortcut) {
+            Shortcut.CLIPBOARD -> show(Place.CLIPBOARD)
+            Shortcut.EDIT -> show(Place.EDITING)
+            Shortcut.EMOJI -> show(Place.EMOJI)
+            Shortcut.TRANSLATE -> {
+                show(Place.KEYS)
+                if (translation == null) startTranslation() else endTranslation()
+            }
+            Shortcut.UNDO -> {
+                show(Place.KEYS)
+                edit(Edit.UNDO)
+                deck?.strip?.chips = listOf(
+                    Chip(R.drawable.ic_undo, getString(R.string.shortcut_undo)) { edit(Edit.UNDO) },
+                    Chip(R.drawable.ic_redo, getString(R.string.redo)) { edit(Edit.REDO) },
+                )
+            }
+            Shortcut.SETTINGS -> openApp(null)
+            Shortcut.THEME -> openApp(MainActivity.LOOK)
+            Shortcut.ONE_HANDED -> {
+                show(Place.KEYS)
+                settings.hand = if (settings.hand == Hand.BOTH) Hand.RIGHT else Hand.BOTH
+            }
+            Shortcut.RESIZE -> show(Place.KEYS)
+            Shortcut.FLOATING -> {
+                show(Place.KEYS)
+                settings.floating = !settings.floating
+            }
+            Shortcut.INCOGNITO -> {
+                show(Place.KEYS)
+                settings.incognito = !settings.incognito
+                say(getString(if (settings.incognito) R.string.incognito_on else R.string.incognito_off))
+            }
+            Shortcut.KEYBOARDS -> switchKeyboard()
+        }
+    }
+
+    override fun edit(action: Edit) = editing.perform(action)
+    override fun insert(text: String) = controller.insert(text)
+    override fun backspace(repeating: Boolean) = controller.onBackspace(repeating)
+    override fun say(text: String) { deck?.strip?.say(text) }
+
+    override fun launch(intent: Intent) {
+        // Antes del primer desbloqueo todavía no se puede abrir ninguna app.
         if (!getSystemService(UserManager::class.java).isUserUnlocked) return
         requestHideSelf(0)
+        startActivity(intent.addFlags(Intent.FLAG_ACTIVITY_NEW_TASK))
+    }
+
+    private fun openApp(section: String?) = launch(
         // Igual que desde el icono: si la app ya está abierta, vuelve a ella en vez de duplicarla.
-        startActivity(
-            Intent.makeMainActivity(ComponentName(this, MainActivity::class.java)).addFlags(
-                Intent.FLAG_ACTIVITY_NEW_TASK or Intent.FLAG_ACTIVITY_CLEAR_TOP or Intent.FLAG_ACTIVITY_SINGLE_TOP,
-            ),
-        )
+        Intent.makeMainActivity(ComponentName(this, MainActivity::class.java))
+            .addFlags(Intent.FLAG_ACTIVITY_CLEAR_TOP or Intent.FLAG_ACTIVITY_SINGLE_TOP)
+            .putExtra(MainActivity.SECTION, section),
+    )
+
+    private fun startTranslation() {
+        val bar = TranslateBar(this, this, object : TranslateBar.Listener {
+            override fun onTranslation(text: String, done: Boolean) = if (done) target.commit(text) else target.compose(text)
+            override fun onCloseTranslation() = endTranslation()
+        })
+        translation = bar
+        deck?.bar = bar
+        controller.redirect(bar.field)
+        dressStrip()
     }
 
-    override fun openEmoji() {
-        emoji?.open()
-        emoji?.visibility = View.VISIBLE
-        keyboard?.visibility = View.INVISIBLE
+    private fun endTranslation() {
+        val bar = translation ?: return
+        translation = null
+        bar.restart()
+        deck?.bar = null
+        controller.redirect(null, target.position)
+        dressStrip()
     }
 
+    // --- La tira y las teclas ---------------------------------------------------------------------
+
+    override fun onStripTouched() = deck?.keys?.flush() ?: Unit
+    override fun onMenu() = show(if (deck?.panel == null) Place.SHORTCUTS else Place.KEYS)
+    override fun onMic() = dictation.toggle()
+    override fun onShortcut(shortcut: Shortcut) = run(shortcut)
+    override fun onPick(word: String) = controller.pick(word)
+    override fun onHoldWord(word: String) = Unit
+
+    override fun onHoldShortcut(shortcut: Shortcut) {
+        show(Place.SHORTCUTS)
+        (deck?.panel as? ShortcutsPanel)?.customize()
+    }
+
+    override fun openEmoji() = show(Place.EMOJI)
     override fun switchKeyboard() = getSystemService(InputMethodManager::class.java).showInputMethodPicker()
 
     override fun moveCursor(by: Int) {
+        translation?.let { it.field.moveCursor(by); return }
         if (target.moveCursor(by)) controller.cursorMoved(target.position, false)
-    }
-
-    override fun onEmoji(emoji: String) = controller.typeEmoji(emoji)
-    override fun onBackspace(repeating: Boolean) = controller.onBackspace(repeating)
-
-    override fun onLetters() {
-        emoji?.visibility = View.GONE
-        keyboard?.visibility = View.VISIBLE
     }
 
     private companion object {

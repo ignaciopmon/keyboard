@@ -18,7 +18,7 @@ import kotlin.math.min
 /** Mapa de los pulgares: las teclas de fábrica en línea fina, las tuyas encima y una mancha donde cae el dedo. */
 @SuppressLint("ViewConstructor")
 class ThumbMapView(context: Context, palette: Palette, private val layout: KeyLayout) : View(context) {
-    private val painter = KeyboardPainter(context, palette)
+    private val painter = KeyboardPainter(context, palette).apply { molded = true }
     private val factory = KeyboardPainter(context, palette)
     private val density = resources.displayMetrics.density
     private var geometry = Geometry(layout)
@@ -54,7 +54,7 @@ class ThumbMapView(context: Context, palette: Palette, private val layout: KeyLa
     override fun onDraw(canvas: Canvas) {
         val p = painter.palette
         for (key in painter.keys) {
-            val base = if (key.key.kind == KeyKind.ENTER) p.special else painter.baseColor(key.key)
+            val base = painter.baseColor(key.key)
             painter.shape(canvas, key, if (key.key === selected) mix(base, p.accent, 0.4f) else base)
         }
         if (learned) layout.keys.forEachIndexed { i, key ->

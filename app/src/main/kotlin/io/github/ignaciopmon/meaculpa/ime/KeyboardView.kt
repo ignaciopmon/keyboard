@@ -15,12 +15,14 @@ import io.github.ignaciopmon.meaculpa.core.Blame
 import io.github.ignaciopmon.meaculpa.core.Geometry
 import io.github.ignaciopmon.meaculpa.core.Key
 import io.github.ignaciopmon.meaculpa.core.KeyKind
-import io.github.ignaciopmon.meaculpa.core.Suggestions
 import kotlin.math.abs
 import kotlin.math.max
 import kotlin.math.min
 
-/** El teclado: tira de sugerencias arriba y teclas moldeables debajo, todo en un solo lienzo. */
+/**
+ * Las teclas. Los globos de la fila de arriba se salen de la vista por encima, sobre la tira: quien
+ * la contenga no debe recortarla.
+ */
 class KeyboardView(context: Context, palette: Palette) : View(context) {
     interface Listener {
         /** [x] e [y] en unidades de tecla; [direct] si se eligió de la lista de variantes. */
@@ -29,10 +31,9 @@ class KeyboardView(context: Context, palette: Palette) : View(context) {
         fun onDeleteWord()
         fun onShift(shift: Shift)
         fun onKey(key: Key)
-        fun onPick(word: String)
-        fun onSettings()
         fun onMoveCursor(by: Int)
         fun onSwitchKeyboard()
+        fun onEmoji()
     }
 
     var listener: Listener? = null
@@ -50,37 +51,34 @@ class KeyboardView(context: Context, palette: Palette) : View(context) {
         set(value) { if (field != value) { field = value; invalidate() } }
     var enterAction = EnterAction.NEW_LINE
         set(value) { if (field != value) { field = value; invalidate() } }
-    var suggestions = Suggestions.NONE
-        set(value) { field = value; invalidate() }
-    var showStrip = true
-        set(value) { if (field != value) { field = value; requestLayout() } }
-    var showSettings = true
     var spaceLabel = ""
+        set(value) { if (field != value) { field = value; invalidate() } }
     var vibrate = true
-    var footprints = true
+    var popups = true
+    var footprints = false
+    /** Sin bordes, solo se pinta el fondo de las teclas especiales. */
+    var borders = true
+        set(value) { if (field != value) { field = value; invalidate() } }
     var heightPercent = 100
         set(value) { if (field != value) { field = value; requestLayout() } }
 
-    /**
-     * Margen inferior para la barra de navegación. Llega con la ventana ya medida, y en esa pasada
-     * el sistema no la deja crecer: hay que volver a pedirlo después o las teclas saldrían aplastadas.
-     */
-    /** Píxeles de más por abajo; ver `MeaCulpaService.nudge`. */
-    var slack = 0
-        set(value) { if (field != value) { field = value; requestLayout() } }
-
-    var bottomInset = 0
-        set(value) { if (field != value) { field = value; requestLayout(); post { requestLayout() } } }
-
-    private var message: String? = null
-    private var messageUntil = 0L
+    fun dress(settings: Settings) {
+        vibrate = settings.vibrate
+        popups = settings.popups
+        footprints = settings.footprints
+        borders = settings.borders
+        heightPercent = settings.height
+        painter.molded = settings.molded
+        painter.shape = settings.keyShape
+        place()
+    }
 
     private class Footprint(val x: Float, val y: Float, val at: Long)
     private class Confession(val blame: Blame, val keyId: String, val at: Long)
     private val prints = ArrayDeque<Footprint>()
     private val confessions = ArrayDeque<Confession>()
 
-    private class Press(val key: Key?, val x: Float, val y: Float, val px: Float, val py: Float) {
+    private class Press(val key: Key, val x: Float, val y: Float, val px: Float, val py: Float) {
         var popup: List<String>? = null
         var popupLeft = 0f
         var selected = 0
@@ -88,8 +86,6 @@ class KeyboardView(context: Context, palette: Palette) : View(context) {
         var dragFrom = 0f
         var dragging = false
         var done = false
-        var stripSlot = -1
-        var word: String? = null
         var action: Runnable? = null
     }
 
@@ -98,29 +94,28 @@ class KeyboardView(context: Context, palette: Palette) : View(context) {
     private var shiftHeldTyped = false
 
     init {
-        setBackgroundColor(palette.background)
         isHapticFeedbackEnabled = true
         contentDescription = context.getString(R.string.app_name)
     }
 
     // --- Medidas -----------------------------------------------------------------------
 
-    private val stripHeight get() = if (showStrip) 44f * density else 4f * density
-    private val padTop get() = 2f * density
-    private val padBottom get() = 5f * density
-    private val sidePad get() = 3f * density
+    private val sidePad get() = 1.9f * density
 
-    private fun rowHeight(): Float {
+    /** Alto de una fila: 1,6 veces el ancho de una letra, sin comerse la pantalla en móviles bajos. */
+    private fun rowHeight(width: Int): Float {
         val rows = targetGeometry?.layout?.rowCount ?: 4
-        val landscape = resources.configuration.screenWidthDp > resources.configuration.screenHeightDp
-        val base = if (landscape) (if (rows > 4) 34f else 40f) else (if (rows > 4) 48f else 55f)
-        return base * density * heightPercent / 100f
+        val screen = resources.configuration
+        val landscape = screen.screenWidthDp > screen.screenHeightDp
+        val base = if (landscape) 42f * density
+        else min((width - 2 * sidePad) / 10f * 1.6f, min(66f, screen.screenHeightDp * 0.079f) * density)
+        return base * (if (rows > 4) 0.86f else 1f) * heightPercent / 100f
     }
 
     override fun onMeasure(widthSpec: Int, heightSpec: Int) {
-        val rows = targetGeometry?.layout?.rowCount ?: 4
-        val wanted = stripHeight + padTop + rows * rowHeight() + padBottom + bottomInset + slack
-        setMeasuredDimension(MeasureSpec.getSize(widthSpec), resolveSize(wanted.toInt(), heightSpec))
+        val width = MeasureSpec.getSize(widthSpec)
+        val wanted = (targetGeometry?.layout?.rowCount ?: 4) * rowHeight(width)
+        setMeasuredDimension(width, resolveSize(wanted.toInt(), heightSpec))
     }
 
     override fun onSizeChanged(w: Int, h: Int, oldw: Int, oldh: Int) = place()
@@ -128,9 +123,7 @@ class KeyboardView(context: Context, palette: Palette) : View(context) {
     private fun place() {
         val geometry = shownGeometry ?: return
         if (width == 0) return
-        val rows = geometry.layout.rowCount
-        val space = height - stripHeight - padTop - padBottom - bottomInset - slack
-        painter.place(geometry, sidePad, stripHeight + padTop, (width - 2 * sidePad) / geometry.layout.columns, space / rows)
+        painter.place(geometry, sidePad, 0f, (width - 2 * sidePad) / geometry.layout.columns, height.toFloat() / geometry.layout.rowCount)
         invalidate()
     }
 
@@ -154,19 +147,13 @@ class KeyboardView(context: Context, palette: Palette) : View(context) {
         if (rowsChanged) requestLayout()
     }
 
-    fun confess(blames: List<Blame>, text: String?) {
+    /** Señala las teclas por las que se pide perdón. */
+    fun confess(blames: List<Blame>) {
         val layout = targetGeometry?.layout ?: return
         val now = SystemClock.uptimeMillis()
         for (blame in blames.takeLast(3)) {
             layout.keyFor(blame.meant)?.let { confessions += Confession(blame, it.id, now) }
         }
-        if (text != null) say(text)
-        invalidate()
-    }
-
-    fun say(text: String, millis: Long = 3200) {
-        message = text
-        messageUntil = SystemClock.uptimeMillis() + millis
         invalidate()
     }
 
@@ -182,9 +169,9 @@ class KeyboardView(context: Context, palette: Palette) : View(context) {
         for (painted in painter.keys) {
             val pressed = presses.values.any { it.key === painted.key && !it.done }
             var color = painter.baseColor(painted.key)
-            var ink = if (painted.key.kind == KeyKind.ENTER) p.onAccent else p.text
-            if (painted.key.kind == KeyKind.SHIFT && shift != Shift.OFF) color = mix(p.special, p.accent, 0.35f)
-            if (pressed) color = mix(color, p.keyPressed, 0.9f)
+            var ink = painter.ink(painted.key)
+            if (!borders && color == p.key && painted.key.kind != KeyKind.SPACE) color = alpha(color, 0f)
+            if (pressed) color = if (color == p.special) mix(color, ink, 0.16f) else p.keyPressed
             confessions.lastOrNull { it.keyId == painted.key.id }?.let {
                 val t = (now - it.at) / CONFESSION_MS.toFloat()
                 val glow = if (t < 0.15f) t / 0.15f else 1f - (t - 0.15f) / 0.85f
@@ -214,116 +201,81 @@ class KeyboardView(context: Context, palette: Palette) : View(context) {
             animating = true
         }
 
-        if (showStrip) strip(canvas, now)
         for (press in presses.values) overlay(canvas, press)
-
         if (animating) postInvalidateOnAnimation()
-        else if (message != null) postInvalidateDelayed(max(16, messageUntil - now + 16))
     }
 
     private fun face(canvas: Canvas, painted: PaintedKey, ink: Int) {
         val key = painted.key
         val p = painter.palette
         val size = painter.labelSize
+        val icon = painter.unitY * 0.4f
         when (key.kind) {
-            KeyKind.CHAR -> {
-                painter.text(canvas, cased(key.label), painted.cx, painted.cy, size, ink)
-                key.hint?.let { painter.text(canvas, it, painted.hintX, painted.hintY, size * 0.38f, p.muted) }
+            KeyKind.CHAR -> when {
+                key.id == "," && emojiOnComma -> {
+                    painter.icon(canvas, R.drawable.ic_emoji, painted.cx, painted.bounds.top + painter.unitY * 0.255f, painter.unitY * 0.19f, ink)
+                    painter.text(canvas, key.label, painted.cx, painted.cy + painter.unitY * 0.16f, size, ink)
+                }
+                key.char?.isLetterOrDigit() == true || key.width > 1f -> {
+                    painter.letter(canvas, cased(key.label), painted.cx, painted.cy - density, size, ink)
+                    key.hint?.let {
+                        painter.letter(canvas, it, painted.bounds.right - 5.5f * density, painted.bounds.top + painter.unitY * 0.115f, size * 0.44f, p.muted)
+                    }
+                }
+                else -> painter.text(canvas, key.label, painted.cx, painted.cy, size, ink)
             }
             KeyKind.SPACE -> if (key.width > 2f) {
-                painter.text(canvas, spaceLabel, painted.cx, painted.cy, size * 0.52f, p.muted)
+                painter.text(canvas, spaceLabel, painted.cx, painted.cy, size * 0.5f, p.muted)
             } else {
-                val w = 9f * density; val h = 4f * density; val y = painted.cy + h
-                painter.line(canvas, painted.cx - w, y - h, painted.cx - w, y, 1.8f * density, ink)
-                painter.line(canvas, painted.cx - w, y, painted.cx + w, y, 1.8f * density, ink)
-                painter.line(canvas, painted.cx + w, y, painted.cx + w, y - h, 1.8f * density, ink)
+                painter.icon(canvas, R.drawable.ic_space, painted.cx, painted.cy, icon, ink)
             }
             KeyKind.SHIFT -> painter.icon(
                 canvas,
                 when (shift) { Shift.OFF -> R.drawable.ic_shift; Shift.ON -> R.drawable.ic_shift_on; Shift.LOCK -> R.drawable.ic_shift_lock },
-                painted.cx, painted.cy, 22f * density, ink,
+                painted.cx, painted.cy, icon, ink,
             )
-            KeyKind.BACKSPACE -> painter.icon(canvas, R.drawable.ic_backspace, painted.cx, painted.cy, 21f * density, ink)
-            KeyKind.EMOJI -> painter.icon(canvas, R.drawable.ic_emoji, painted.cx, painted.cy, 22f * density, ink)
-            KeyKind.ENTER -> painter.icon(canvas, KeyboardPainter.enterIcon(enterAction), painted.cx, painted.cy, 22f * density, ink)
-            KeyKind.PAGE -> painter.text(canvas, key.label, painted.cx, painted.cy, size * 0.66f, ink, KeyboardPainter.MEDIUM)
+            KeyKind.BACKSPACE -> painter.icon(canvas, R.drawable.ic_backspace, painted.cx, painted.cy, icon, ink)
+            KeyKind.EMOJI -> painter.icon(canvas, R.drawable.ic_emoji, painted.cx, painted.cy, icon, ink)
+            KeyKind.ENTER -> painter.icon(canvas, KeyboardPainter.enterIcon(enterAction), painted.cx, painted.cy, icon, ink)
+            KeyKind.PAGE -> if (key.id == "pad") {
+                key.label.split('\n').forEachIndexed { i, line ->
+                    painter.letter(canvas, line, painted.cx, painted.cy + (i - 0.5f) * size * 0.56f, size * 0.52f, ink, painter.medium)
+                }
+            } else {
+                painter.letter(canvas, key.label, painted.cx, painted.cy, size * 0.66f, ink, painter.medium)
+            }
         }
     }
+
+    /** Sin tecla de emojis, su carita va encima de la coma y salen al mantenerla pulsada. */
+    private val emojiOnComma get() = targetGeometry?.layout?.keys.orEmpty().let { keys -> keys.any { it.id == "q" } && keys.none { it.kind == KeyKind.EMOJI } }
 
     private fun cased(text: String) = if (shift == Shift.OFF) text else upper(text)
 
-    private val slots = arrayOfNulls<String>(3)
-
-    private fun gearWidth() = if (showSettings) 46f * density else 0f
-
-    private fun strip(canvas: Canvas, now: Long) {
-        val p = painter.palette
-        val h = stripHeight
-        val cy = h / 2f + 1f * density
-        if (showSettings) painter.icon(canvas, R.drawable.ic_settings, gearWidth() / 2f + 2 * density, cy, 21f * density, p.muted)
-
-        val text = message
-        if (text != null && now < messageUntil && suggestions.typed.length < 3) {
-            slots.fill(null)
-            var size = 15f * density
-            val room = width - gearWidth() - 24f * density
-            val w = painter.measure(text, size, KeyboardPainter.MEDIUM)
-            if (w > room) size *= room / w
-            painter.text(canvas, text, gearWidth() + (width - gearWidth()) / 2f, cy, size, p.blame, KeyboardPainter.MEDIUM)
-            return
-        }
-        message = null
-
-        val words = suggestions.words
-        slots.fill(null)
-        if (suggestions.typed.isEmpty()) return
-        // En el centro, siempre lo que saldrá al pulsar espacio. Si es una corrección, a la
-        // izquierda queda lo tecleado por si se prefiere tal cual.
-        slots[1] = suggestions.correction ?: suggestions.typed
-        slots[0] = if (suggestions.correction != null) suggestions.typed else words.getOrNull(0)
-        slots[2] = words.getOrNull(1)
-        val w = (width - gearWidth()) / 3f
-        for (i in 0..2) {
-            val word = slots[i] ?: continue
-            val x = gearWidth() + w * (i + 0.5f)
-            val strong = i == 1 && suggestions.correction != null
-            if (presses.values.any { it.stripSlot == i && !it.done }) {
-                painter.bubble(canvas, RectF(x - w / 2 + 3 * density, 5 * density, x + w / 2 - 3 * density, h - 3 * density), 12 * density, p.key, false)
-            }
-            var size = 17f * density
-            val face = if (strong) KeyboardPainter.MEDIUM else KeyboardPainter.REGULAR
-            val quoted = if (i == 0 && suggestions.correction != null) "«$word»" else word
-            val need = painter.measure(quoted, size, face)
-            if (need > w - 10 * density) size *= (w - 10 * density) / need
-            painter.text(canvas, quoted, x, cy, size, if (strong) p.accent else if (i == 1) p.text else p.muted, face)
-            if (i > 0 && slots[i - 1] != null) {
-                painter.line(canvas, x - w / 2, h * 0.34f, x - w / 2, h * 0.72f, 1f * density, alpha(p.muted, 0.35f))
-            }
-        }
-    }
-
     private fun overlay(canvas: Canvas, press: Press) {
-        val key = press.key ?: return
+        val key = press.key
         if (press.done || key.kind != KeyKind.CHAR) return
         val p = painter.palette
         val options = press.popup
         val cx = painter.toPxX(key.cx)
         val rowTop = painter.toPxY(key.row.toFloat())
-        val h = 50f * density
-        val y = max(2f * density, rowTop - h - 2f * density)
+        // Justo lo que mide la tira: el globo de la primera fila no puede salirse de la ventana.
+        val h = 46f * density
+        val y = rowTop - h
         if (options == null) {
-            val w = max(painter.unitX * 1.15f, 44f * density)
+            if (!popups) return
+            val w = max(painter.unitX * 1.22f, 44f * density)
             val x = min(max(cx, w / 2 + 2 * density), width - w / 2 - 2 * density)
             painter.bubble(canvas, RectF(x - w / 2, y, x + w / 2, y + h), 14f * density, p.popup)
-            painter.text(canvas, cased(key.label), x, y + h / 2, 30f * density, p.text)
+            painter.text(canvas, cased(key.label), x, y + h / 2, 32f * density, p.text)
             return
         }
         val cell = cellWidth(options.size)
-        painter.bubble(canvas, RectF(press.popupLeft - 4 * density, y, press.popupLeft + cell * options.size + 4 * density, y + h), 14f * density, p.popup)
+        painter.bubble(canvas, RectF(press.popupLeft - 5 * density, y, press.popupLeft + cell * options.size + 5 * density, y + h), h / 2, p.popup)
         options.forEachIndexed { i, text ->
             val x = press.popupLeft + cell * (i + 0.5f)
             val chosen = i == press.selected
-            if (chosen) painter.bubble(canvas, RectF(x - cell / 2, y + 4 * density, x + cell / 2, y + h - 4 * density), 11f * density, p.accent, false)
+            if (chosen) painter.dot(canvas, x, y + h / 2, min(cell / 2 + 2 * density, 21f * density), p.accent)
             painter.text(canvas, cased(text), x, y + h / 2, 23f * density, if (chosen) p.onAccent else p.text)
         }
     }
@@ -363,26 +315,7 @@ class KeyboardView(context: Context, palette: Palette) : View(context) {
     }
 
     private fun down(id: Int, px: Float, py: Float) {
-        // La palabra que se ve bajo el dedo, antes de que la letra pendiente cambie la tira.
-        val inStrip = showStrip && py < stripHeight - 3f * density
-        val slot = if (px < gearWidth()) GEAR else ((px - gearWidth()) / ((width - gearWidth()) / 3f)).toInt().coerceIn(0, 2)
-        val word = slots.getOrNull(slot)
-        // Al escribir deprisa el segundo pulgar baja antes de que suba el primero.
-        for (other in presses.values) {
-            if (other.done) continue
-            when (other.key?.kind) {
-                KeyKind.CHAR, KeyKind.SPACE -> commit(other)
-                KeyKind.PAGE -> {
-                    other.done = true
-                    listener?.onKey(other.key)
-                }
-                else -> Unit
-            }
-        }
-        if (inStrip) {
-            presses[id] = Press(null, 0f, 0f, px, py).also { it.stripSlot = slot; it.word = word }
-            return
-        }
+        flush()
         val x = painter.toUnitX(px)
         val y = painter.toUnitY(py)
         onRawTap?.let {
@@ -432,6 +365,21 @@ class KeyboardView(context: Context, palette: Palette) : View(context) {
         }
     }
 
+    /** Escribe ya lo que está a medio pulsar: el otro pulgar ha bajado en otro sitio. */
+    fun flush() {
+        for (other in presses.values) {
+            if (other.done) continue
+            when (other.key.kind) {
+                KeyKind.CHAR, KeyKind.SPACE -> commit(other)
+                KeyKind.PAGE -> {
+                    other.done = true
+                    listener?.onKey(other.key)
+                }
+                else -> Unit
+            }
+        }
+    }
+
     private fun later(press: Press, delay: Long, block: () -> Unit) {
         press.action?.let(::removeCallbacks)
         val action = Runnable { if (!press.done) { block(); invalidate() } }
@@ -449,7 +397,12 @@ class KeyboardView(context: Context, palette: Palette) : View(context) {
     }
 
     private fun openPopup(press: Press) {
-        val key = press.key ?: return
+        val key = press.key
+        if (key.id == "," && emojiOnComma) {
+            press.done = true
+            listener?.onEmoji()
+            return
+        }
         if (key.alternates.isEmpty()) return
         val options = if (shift == Shift.OFF) key.alternates else key.alternates.map(::upper).distinct()
         val cell = cellWidth(options.size)
@@ -472,7 +425,7 @@ class KeyboardView(context: Context, palette: Palette) : View(context) {
             press.selected = ((px - press.dragFrom - press.popupLeft) / cellWidth(it.size)).toInt().coerceIn(0, it.size - 1)
             return
         }
-        if (press.key?.kind == KeyKind.SPACE) {
+        if (press.key.kind == KeyKind.SPACE) {
             if (!press.dragging && abs(px - press.px) > 16f * density) {
                 press.dragging = true
                 press.dragFrom = px
@@ -492,12 +445,6 @@ class KeyboardView(context: Context, palette: Palette) : View(context) {
         press.action?.let(::removeCallbacks)
         if (press.done) return
         val key = press.key
-        if (key == null) {
-            press.done = true
-            if (py > stripHeight * 1.8f) return
-            if (press.stripSlot == GEAR) listener?.onSettings() else press.word?.let { listener?.onPick(it) }
-            return
-        }
         when (key.kind) {
             KeyKind.CHAR, KeyKind.SPACE -> commit(press)
             KeyKind.PAGE, KeyKind.EMOJI, KeyKind.ENTER -> {
@@ -517,22 +464,21 @@ class KeyboardView(context: Context, palette: Palette) : View(context) {
         press.action?.let(::removeCallbacks)
         press.done = true
         if (press.dragging) return
-        val key = press.key ?: return
+        val key = press.key
         lastShiftAt = NEVER // Bloquear mayúsculas son dos pulsaciones seguidas, sin letras en medio.
-        if (presses.values.any { it.key?.kind == KeyKind.SHIFT && !it.done }) shiftHeldTyped = true
+        if (presses.values.any { it.key.kind == KeyKind.SHIFT && !it.done }) shiftHeldTyped = true
         val chosen = press.popup?.get(press.selected)
         val text = chosen ?: key.char!!.toString()
         listener?.onChar(key, cased(text), press.x, press.y, chosen != null)
     }
 
-    val shiftHeld get() = presses.values.any { it.key?.kind == KeyKind.SHIFT && !it.done }
+    val shiftHeld get() = presses.values.any { it.key.kind == KeyKind.SHIFT && !it.done }
 
     companion object {
         private const val NEVER = -10_000L
         private const val LONG_PRESS_MS = 330L
         private const val FOOTPRINT_MS = 420L
         private const val CONFESSION_MS = 1300L
-        private const val GEAR = 9
         private val SETTLE = PathInterpolator(0.2f, 0.9f, 0.25f, 1f)
 
         /** Mayúscula de una tecla; la ß y los ordinales se quedan como están. */

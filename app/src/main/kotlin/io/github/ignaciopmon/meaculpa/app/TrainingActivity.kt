@@ -61,12 +61,11 @@ class TrainingActivity : Activity() {
         val settings = brain.settings
         val palette = Palettes.of(this, settings.theme, settings.wallpaper)
         ui = Ui(this, palette)
-        letters = Layouts.of(Page.LETTERS, settings.numberRow)
+        letters = Layouts.of(Page.LETTERS, settings.numberRow, settings.emojiKey)
 
         keyboard = KeyboardView(this, palette).apply {
-            showStrip = false
-            heightPercent = settings.height
-            vibrate = settings.vibrate
+            dress(settings)
+            footprints = true
             onRawTap = ::tap
         }
         val root = with(ui) {
@@ -148,7 +147,7 @@ class TrainingActivity : Activity() {
             hit.char?.let { typed ->
                 val meant = key.char!!
                 profile.stats.blamed(typed, meant)
-                keyboard.confess(listOf(Blame(typed, meant, Tap(x, y, hit.id))), null)
+                keyboard.confess(listOf(Blame(typed, meant, Tap(x, y, hit.id))))
             }
         }
         position++

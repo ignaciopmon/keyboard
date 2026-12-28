@@ -19,7 +19,7 @@ import android.view.WindowManager.LayoutParams.LAYOUT_IN_DISPLAY_CUTOUT_MODE_ALW
 import android.widget.LinearLayout
 import android.widget.Switch
 import android.widget.TextView
-import io.github.ignaciopmon.meaculpa.ime.KeyboardPainter
+import io.github.ignaciopmon.meaculpa.ime.Fonts
 import io.github.ignaciopmon.meaculpa.ime.Palette
 import io.github.ignaciopmon.meaculpa.ime.alpha
 import io.github.ignaciopmon.meaculpa.ime.mix
@@ -33,7 +33,7 @@ class Ui(val context: Context, val palette: Palette) {
         text = value
         setTextSize(TypedValue.COMPLEX_UNIT_SP, size)
         setTextColor(color)
-        typeface = if (medium) KeyboardPainter.MEDIUM else KeyboardPainter.REGULAR
+        typeface = Fonts.of(context).let { if (medium) it.medium else it.regular }
         setLineSpacing(0f, 1.12f)
     }
 

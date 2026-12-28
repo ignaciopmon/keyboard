@@ -275,6 +275,7 @@ class MainActivity : Activity() {
         parent.add(heading(R.string.section_typing))
         parent.add(card(
             toggle(getString(R.string.opt_adapt), getString(R.string.opt_adapt_text), s.adapt) { s.adapt = it },
+            toggle(getString(R.string.opt_molded), getString(R.string.opt_molded_text), s.molded) { s.molded = it },
             toggle(getString(R.string.opt_correct), getString(R.string.opt_correct_text), s.correct) { s.correct = it },
             toggle(getString(R.string.opt_suggest), null, s.suggest) { s.suggest = it },
             toggle(getString(R.string.opt_confess), getString(R.string.opt_confess_text), s.confess) { s.confess = it },
@@ -357,7 +358,10 @@ class MainActivity : Activity() {
             .show()
     }
 
-    private companion object {
-        val SPANISH: Locale = Locale.forLanguageTag("es")
+    companion object {
+        /** Extra con la sección de los ajustes que hay que enseñar al abrir. */
+        const val SECTION = "section"
+        const val LOOK = "look"
+        private val SPANISH: Locale = Locale.forLanguageTag("es")
     }
 }

@@ -3,8 +3,16 @@ package io.github.ignaciopmon.meaculpa.ime
 import android.content.Context
 import android.content.SharedPreferences
 import java.util.Locale
+import kotlin.properties.ReadWriteProperty
+import kotlin.reflect.KProperty
 
 enum class Theme { SYSTEM, LIGHT, DARK, BLACK }
+
+/** Forma de las teclas: rectángulos de esquinas suaves o píldoras. */
+enum class KeyShape { CLASSIC, ROUND }
+
+/** Teclado encogido hacia un lado para llegar a todo con un pulgar. */
+enum class Hand { BOTH, LEFT, RIGHT }
 
 /**
  * Ajustes, en el almacenamiento que Android abre nada más arrancar: así el teclado
@@ -14,23 +22,54 @@ class Settings(context: Context) {
     val prefs: SharedPreferences =
         context.createDeviceProtectedStorageContext().getSharedPreferences("settings", Context.MODE_PRIVATE)
 
+    // --- Escritura
     var adapt by flag("adapt", true)
     var correct by flag("correct", true)
     var suggest by flag("suggest", true)
-    var vibrate by flag("vibrate", true)
-    var footprints by flag("footprints", true)
+    var predict by flag("predict", true)
     var confess by flag("confess", true)
-    var numberRow by flag("numberRow", false)
+    /** Mientras está puesto no se aprende ni se guarda nada. */
+    var incognito by flag("incognito", false)
+
+    // --- Aspecto
+    var theme by choice("theme", Theme.entries, Theme.SYSTEM)
+    var keyShape by choice("keyShape", KeyShape.entries, KeyShape.CLASSIC)
     var wallpaper by flag("wallpaper", true)
+    var borders by flag("borders", true)
+    var numberRow by flag("numberRow", false)
+    /** Tecla de emojis junto a la barra; sin ella, los emojis salen al mantener pulsada la coma. */
+    var emojiKey by flag("emojiKey", true)
+    var popups by flag("popups", true)
+    var vibrate by flag("vibrate", true)
+    /** Dibujar las teclas con la forma aprendida en vez de rectas. */
+    var molded by flag("molded", false)
+    var footprints by flag("footprints", false)
 
-    var theme: Theme
-        get() = Theme.entries.getOrElse(prefs.getInt("theme", 0)) { Theme.SYSTEM }
-        set(value) = prefs.edit().putInt("theme", value.ordinal).apply()
-
+    // --- Tamaño y sitio
     /** Alto del teclado respecto al normal, en tanto por ciento. */
     var height: Int
         get() = prefs.getInt("height", 100).coerceIn(MIN_HEIGHT, MAX_HEIGHT)
         set(value) = prefs.edit().putInt("height", value).apply()
+    var hand by choice("hand", Hand.entries, Hand.BOTH)
+    /** Ancho del teclado a una mano, en tanto por ciento de la pantalla. */
+    var handWidth: Int
+        get() = prefs.getInt("handWidth", 82).coerceIn(60, 92)
+        set(value) = prefs.edit().putInt("handWidth", value).apply()
+    var floating by flag("floating", false)
+
+    // --- Portapapeles, traducción
+    var clipboard by flag("clipboard", true)
+    var clipboardChip by flag("clipboardChip", true)
+    var translateFrom by word("translateFrom", "es")
+    var translateTo by word("translateTo", "en")
+
+    /** Accesos en el orden elegido: los primeros [STRIP_SIZE] van en la tira y el resto en el menú. */
+    var shortcuts: List<Shortcut>
+        get() {
+            val saved = prefs.getString("shortcuts", null)?.split(' ')?.mapNotNull { name -> Shortcut.entries.firstOrNull { it.name == name } }.orEmpty().distinct()
+            return saved + (Shortcut.entries - saved.toSet())
+        }
+        set(value) = prefs.edit().putString("shortcuts", value.joinToString(" ") { it.name }).apply()
 
     var languages: Set<String>
         get() = prefs.getStringSet("languages", null)?.toSet() ?: defaultLanguages()
@@ -43,10 +82,16 @@ class Settings(context: Context) {
         return (listOf("es") + phone.filter { it in LANGUAGES }).toSet()
     }
 
-    private fun flag(name: String, default: Boolean) = object : kotlin.properties.ReadWriteProperty<Any?, Boolean> {
-        override fun getValue(thisRef: Any?, property: kotlin.reflect.KProperty<*>) = prefs.getBoolean(name, default)
-        override fun setValue(thisRef: Any?, property: kotlin.reflect.KProperty<*>, value: Boolean) =
-            prefs.edit().putBoolean(name, value).apply()
+    private fun flag(name: String, default: Boolean) = property({ prefs.getBoolean(name, default) }) { putBoolean(name, it) }
+    private fun word(name: String, default: String) = property({ prefs.getString(name, null) ?: default }) { putString(name, it) }
+
+    /** Se guarda el ordinal: no reordenar los valores de un ajuste ya publicado. */
+    private fun <T : Enum<T>> choice(name: String, values: List<T>, default: T) =
+        property({ values.getOrElse(prefs.getInt(name, default.ordinal)) { default } }) { putInt(name, it.ordinal) }
+
+    private fun <T> property(read: () -> T, write: SharedPreferences.Editor.(T) -> Unit) = object : ReadWriteProperty<Any?, T> {
+        override fun getValue(thisRef: Any?, property: KProperty<*>) = read()
+        override fun setValue(thisRef: Any?, property: KProperty<*>, value: T) = prefs.edit().apply { write(value) }.apply()
     }
 
     companion object {
@@ -55,5 +100,6 @@ class Settings(context: Context) {
         val LANGUAGES = listOf("es", "en", "pt")
         const val MIN_HEIGHT = 80
         const val MAX_HEIGHT = 130
+        const val STRIP_SIZE = 4
     }
 }

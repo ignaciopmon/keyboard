@@ -15,7 +15,7 @@ import kotlin.math.hypot
 import kotlin.math.min
 
 /** Una tecla ya colocada en píxeles. */
-class PaintedKey(val key: Key, val path: Path, val cx: Float, val cy: Float, val hintX: Float, val hintY: Float)
+class PaintedKey(val key: Key, val path: Path, val bounds: RectF, val cx: Float, val cy: Float)
 
 /**
  * Dibuja el teclado a partir de su geometría. Lo usan el teclado de verdad y los mapas
@@ -26,6 +26,13 @@ class KeyboardPainter(private val context: Context, var palette: Palette) {
     private val fill = Paint(Paint.ANTI_ALIAS_FLAG)
     private val label = Paint(Paint.ANTI_ALIAS_FLAG or Paint.SUBPIXEL_TEXT_FLAG).apply { textAlign = Paint.Align.CENTER }
     private val icons = HashMap<Int, Drawable>()
+    private val fonts = Fonts.of(context)
+    val regular: Typeface get() = fonts.regular
+    val medium: Typeface get() = fonts.medium
+
+    /** Dibuja cada tecla con el contorno aprendido; si no, rectas y todas iguales. */
+    var molded = false
+    var shape = KeyShape.CLASSIC
 
     var left = 0f; private set
     var top = 0f; private set
@@ -40,18 +47,24 @@ class KeyboardPainter(private val context: Context, var palette: Palette) {
 
     fun place(geometry: Geometry, left: Float, top: Float, unitX: Float, unitY: Float) {
         this.left = left; this.top = top; this.unitX = unitX; this.unitY = unitY
-        val gapX = min(2.2f * density, unitX * 0.07f)
-        val gapY = min(3.2f * density, unitY * 0.07f)
-        val radius = min(9f * density, min(unitX, unitY) * 0.27f)
+        // Proporciones medidas sobre el teclado de Google: tecla de 35,4 dp cada 40,8 y de 57 cada 69.
+        val gapX = min(4f * density, unitX * 0.066f)
+        val gapY = min(6f * density, unitY * 0.086f)
+        val radius = min(6f * density, min(unitX, unitY) * 0.2f)
         keys = geometry.layout.rows.flatMapIndexed { r, row ->
             row.mapIndexed { i, key ->
-                val o = geometry.outline(r, i)
-                val topPx = toPx(o.top, gapX, gapY)
-                val bottomPx = toPx(o.bottom, gapX, -gapY)
-                PaintedKey(
-                    key, blob(topPx, bottomPx, radius), toPxX(key.cx), toPxY(key.cy),
-                    topPx[topPx.size - 2] - unitX * 0.15f, topPx[topPx.size - 1] + unitY * 0.17f,
+                val straight = RectF(
+                    toPxX(key.left) + gapX, toPxY(key.row.toFloat()) + gapY, toPxX(key.right) - gapX, toPxY(key.row + 1f) - gapY,
                 )
+                val path = if (molded) {
+                    val o = geometry.outline(r, i)
+                    blob(toPx(o.top, gapX, gapY), toPx(o.bottom, gapX, -gapY), radius)
+                } else {
+                    val pill = shape == KeyShape.ROUND || key.kind == KeyKind.ENTER || key.id == "page"
+                    val round = if (pill) min(straight.width(), straight.height()) / 2f else radius
+                    Path().apply { addRoundRect(straight, round, round, Path.Direction.CW) }
+                }
+                PaintedKey(key, path, straight, toPxX(key.cx), toPxY(key.cy))
             }
         }
     }
@@ -122,17 +135,33 @@ class KeyboardPainter(private val context: Context, var palette: Palette) {
         canvas.drawPath(painted.path, fill)
     }
 
-    fun text(canvas: Canvas, text: String, x: Float, y: Float, size: Float, color: Int, face: Typeface = REGULAR) {
+    /** Texto centrado en ([x], [y]). */
+    fun text(canvas: Canvas, text: String, x: Float, y: Float, size: Float, color: Int, face: Typeface = regular) {
         label.typeface = face
         label.textSize = size
         label.color = color
         canvas.drawText(text, x, y - (label.ascent() + label.descent()) / 2f, label)
     }
 
-    fun measure(text: String, size: Float, face: Typeface = REGULAR): Float {
+    /** Texto con las mayúsculas y cifras centradas en [y], como las letras de las teclas. */
+    fun letter(canvas: Canvas, text: String, x: Float, y: Float, size: Float, color: Int, face: Typeface = regular) {
+        label.typeface = face
+        label.textSize = size
+        label.color = color
+        canvas.drawText(text, x, y + size * CAP / 2f, label)
+    }
+
+    fun measure(text: String, size: Float, face: Typeface = regular): Float {
         label.typeface = face
         label.textSize = size
         return label.measureText(text)
+    }
+
+    /** [text] recortado con «…» para caber en [room]. */
+    fun fit(text: String, size: Float, room: Float, face: Typeface = regular): String {
+        if (measure(text, size, face) <= room) return text
+        val n = label.breakText(text, true, room - label.measureText("…"), null)
+        return text.take(n).trimEnd() + "…"
     }
 
     fun icon(canvas: Canvas, id: Int, x: Float, y: Float, size: Float, color: Int) {
@@ -144,18 +173,18 @@ class KeyboardPainter(private val context: Context, var palette: Palette) {
     }
 
     /** Tamaño de la letra de las teclas. */
-    val labelSize get() = min(unitX * 0.6f, unitY * 0.44f)
+    val labelSize get() = min(unitX * 0.66f, unitY * 0.392f)
 
-    fun baseColor(key: Key) = when (key.kind) {
-        KeyKind.CHAR, KeyKind.SPACE -> palette.key
-        KeyKind.ENTER -> palette.accent
-        else -> palette.special
-    }
+    fun baseColor(key: Key) = if (isPlain(key)) palette.key else palette.special
+    fun ink(key: Key) = if (isPlain(key)) palette.text else palette.onSpecial
+
+    private fun isPlain(key: Key) = key.kind == KeyKind.EMOJI || key.kind == KeyKind.SPACE || key.id == "pad" ||
+        key.kind == KeyKind.CHAR && !(key.width == 1f && key.id[0] in ",.<>" && (key.left == 1.5f || key.left == 7.5f))
 
     fun bubble(canvas: Canvas, rect: RectF, radius: Float, color: Int, shadow: Boolean = true) {
         fill.style = Paint.Style.FILL
         fill.color = color
-        if (shadow) fill.setShadowLayer(6f * density, 0f, 2f * density, 0x55000000)
+        if (shadow) fill.setShadowLayer(4f * density, 0f, 1.5f * density, 0x40000000)
         canvas.drawRoundRect(rect, radius, radius, fill)
         fill.clearShadowLayer()
     }
@@ -181,8 +210,8 @@ class KeyboardPainter(private val context: Context, var palette: Palette) {
     }
 
     companion object {
-        val REGULAR: Typeface = Typeface.create("sans-serif", Typeface.NORMAL)
-        val MEDIUM: Typeface = Typeface.create("sans-serif-medium", Typeface.NORMAL)
+        /** Alto de las mayúsculas de Google Sans Flex respecto al cuerpo. */
+        private const val CAP = 0.716f
 
         fun enterIcon(action: EnterAction) = when (action) {
             EnterAction.NEW_LINE -> R.drawable.ic_enter
