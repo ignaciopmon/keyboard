@@ -422,6 +422,17 @@ class InputLogicTest {
         assertTrue("nucho→mucho" in Session().type("nucho a ").fixed)
     }
 
+    @Test fun `lo corregido en un campo privado no se recuerda en el siguiente`() {
+        val s = Session()
+        s.logic.start(FieldTraits(learn = false), 0)
+        assertEquals("mucho ", s.type("nucho ").field.text)
+        s.logic.finish()
+        s.field.text = ""; s.field.cursor = 0
+        s.logic.start(FieldTraits(), 0)
+        assertEquals("macho ", s.type("mucho <<<<<acho ").field.text)
+        assertTrue(s.fixed.toString(), s.fixed.none { "nucho" in it })
+    }
+
     @Test fun `un nombre con mayuscula en mitad de la frase no se vuelve palabra`() {
         for (name in listOf("Unai", "Enzo", "Nadia", "Noa", "Gael", "Nando", "Mikel", "Ander", "Aina", "Juanma", "Pedri", "Ayuso")) {
             assertEquals("he visto a $name ", Session().type("he visto a $name ").field.text)

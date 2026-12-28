@@ -94,6 +94,8 @@ class InputLogic(
         // por escrita, la siguiente letra la sustituiría.
         target.finishComposing()
         forget()
+        // Lo corregido en otro campo, quizá privado, no tiene que ver con este.
+        recent.clear()
         memory.reset(cursor)
         publish(Suggestions.NONE)
     }
