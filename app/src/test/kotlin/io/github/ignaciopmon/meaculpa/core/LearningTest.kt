@@ -120,10 +120,10 @@ class LearningTest {
         assertTrue("${habits.pairs.values.sumOf { it.size }}", habits.pairs.values.sumOf { it.size } < 80_000)
     }
 
-    @Test fun `escribir una vez «Él» no convierte cada «El» en «Él»`() {
+    @Test fun `escribir mucho «Él» no convierte cada «El» en «Él»`() {
         for ((once, again) in listOf("él vino. " to "el coche ", "sí. " to "si vienes ", "qué risa. " to "que venga ", "está mal. " to "esta tarde ")) {
             val s = Session()
-            s.type(once)
+            repeat(5) { s.type(once) }
             val at = s.field.text.length
             assertEquals(again, s.type(again).field.text.substring(at))
         }
