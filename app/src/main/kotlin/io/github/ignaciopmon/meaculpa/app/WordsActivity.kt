@@ -41,7 +41,7 @@ class WordsActivity : Activity() {
     private fun show() = with(ui) {
         list.removeAllViews()
         list.add(text(getString(R.string.words_title), 28f, medium = true))
-        val fixes = brain.habits.fixes.flatMap { (from, to) -> to.filterValues { it >= 2 }.keys.map { from to it } }.sortedBy { it.first }
+        val fixes = brain.ownFixes()
         val own = brain.ownWords()
         val never = brain.untouchable.sorted()
         val used = brain.habits.words.entries.filter { it.value >= 5 && it.key.length > 3 }.sortedByDescending { it.value }.take(40).map { it.key }
