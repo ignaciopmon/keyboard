@@ -396,6 +396,22 @@ class VoiceServiceTest {
         assertEquals("Hola mundo s", opened.field.text)
     }
 
+    @Test fun `el traductor acaba de cerrarse mientras se dicta al buscador`() {
+        translator.instant = false
+        service.run(Shortcut.TRANSLATE); pass(20)
+        type("hola")
+        press("Cerrar la traducción")
+        service.run(Shortcut.EMOJI); press("Buscar emojis")
+        service.onMic(); pass(10)
+        ear.triggerOnPartialResults(words("cora")); pass(10)
+        pass(2_600)
+        assertTrue("se sigue escuchando", deck.strip.listening)
+        while (translator.waiting.isNotEmpty()) { translator.answer(); pass(20) }
+        assertEquals("Hello", text.toString())
+        ear.triggerOnPartialResults(words("corazón")); pass(10)
+        assertEquals("corazón", (deck.bar as EmojiSearchBar).field.text)
+    }
+
     @Test fun `al vaciar la busqueda no vuelve lo dictado`() {
         service.run(Shortcut.EMOJI); press("Buscar emojis")
         service.onMic(); pass(10)

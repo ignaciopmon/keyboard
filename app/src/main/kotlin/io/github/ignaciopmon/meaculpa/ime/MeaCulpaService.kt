@@ -402,7 +402,7 @@ class MeaCulpaService : InputMethodService(), KeyboardController.Host, StripView
         // Los idiomas bajados están cifrados hasta el primer desbloqueo.
         if (!getSystemService(UserManager::class.java).isUserUnlocked) return say(getString(R.string.translate_locked))
         val opened = Interpreter(target, Translator.of(this), settings, { Triple(editor, target.position, target.hasSelection()) }) {
-            if (translation == null && isInputViewShown) controller.cursorMoved(target.position, false)
+            if (translation == null && emojiSearch == null && isInputViewShown) controller.cursorMoved(target.position, false)
         }
         translation = opened
         opened.listener = object : Interpreter.Listener {
@@ -439,12 +439,12 @@ class MeaCulpaService : InputMethodService(), KeyboardController.Host, StripView
 
     private fun endTranslation(write: Boolean = true) {
         val closed = translation ?: return
-        dictation.leave()
+        // Si mientras acababa se ha abierto el buscador de emojis, ese sitio, las teclas y el dictado son suyos.
+        if (emojiSearch == null) dictation.leave()
         translation = null
         closed.listener = null
         closed.finish(write)
         if (deck?.panel is LanguagePanel) show(Place.KEYS)
-        // Si mientras acababa se ha abierto el buscador de emojis, ese sitio y las teclas son suyos.
         if (emojiSearch == null) {
             deck?.bar = null
             controller.redirect(null, target.position)
