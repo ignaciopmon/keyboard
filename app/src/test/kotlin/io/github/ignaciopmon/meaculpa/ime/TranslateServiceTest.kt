@@ -504,6 +504,34 @@ class TranslateServiceTest {
         assertEquals("Uno House dos Hello", box.text.toString())
     }
 
+    @Test fun `tocar en otro sitio no pierde lo que aun no estaba traducido`() {
+        focus(Box("Uno dos"))
+        translate()
+        translator.instant = false
+        type("hola mu"); while (translator.waiting.isNotEmpty()) answer()
+        type("ndo amigo")
+        assertEquals("Uno dos Hello mu", box.text.toString())
+        box.tapAt(3)
+        assertEquals("Uno dos Hello mu", box.text.toString())
+        assertEquals("lo que falta sigue en la barra", "mundo amigo", field.text)
+        while (translator.waiting.isNotEmpty()) answer()
+        type(" ")
+        while (translator.waiting.isNotEmpty()) answer()
+        assertEquals("Uno world friend dos Hello mu", box.text.toString())
+    }
+
+    @Test fun `tocar en otro sitio no pierde la frase que se dio por acabada a medio traducir`() {
+        focus(Box("Uno dos"))
+        translate()
+        translator.instant = false
+        type("hola"); while (translator.waiting.isNotEmpty()) answer()
+        type(" amigo|casa")
+        box.tapAt(3)
+        while (translator.waiting.isNotEmpty()) answer()
+        val text = box.text.toString()
+        for (word in listOf("Hello", "friend", "ouse")) assertTrue("$word en «$text»", word in text)
+    }
+
     @Test fun `la app envia el mensaje y vacia el campo`() {
         translate()
         type("hola")

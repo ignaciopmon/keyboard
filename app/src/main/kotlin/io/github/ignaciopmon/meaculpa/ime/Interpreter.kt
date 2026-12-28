@@ -215,15 +215,28 @@ class Interpreter(
     fun restart() {
         if (shown.isEmpty()) return
         app.finishComposing()
-        forget()
+        forget(keep = true)
     }
 
-    private fun forget() {
+    /** Con [keep], lo que aún no estaba traducido se queda para la frase siguiente. */
+    private fun forget(keep: Boolean = false) {
+        val seen = shownFor
         reset()
         epoch++
         busy = false
         // Lo que se veía era la primera de las frases pendientes o, si no hay, la del campo.
-        if (outbox.removeFirstOrNull() == null) setField("") else pump()
+        val done = outbox.removeFirstOrNull()
+        val rest = if (keep) unseen(done ?: field.text, seen) else ""
+        if (done == null) return setField(rest)
+        if (rest.isNotEmpty()) outbox.addFirst(rest)
+        pump()
+    }
+
+    /** Lo que [text] tiene de más respecto a [seen], sin partir la palabra que iba a medias. */
+    private fun unseen(text: String, seen: String): String {
+        var start = text.commonPrefixWith(seen).length
+        if (start < text.length && text[start].isLetterOrDigit()) while (start > 0 && text[start - 1].isLetterOrDigit()) start--
+        return text.substring(start).trim()
     }
 
     /**
