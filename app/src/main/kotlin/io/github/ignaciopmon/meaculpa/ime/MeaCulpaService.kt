@@ -372,7 +372,12 @@ class MeaCulpaService : InputMethodService(), KeyboardController.Host, StripView
         editing.perform(action)
     }
     override fun insert(text: String) = controller.insert(text)
-    override fun backspace(repeating: Boolean) = controller.onBackspace(repeating)
+    override fun backspace(repeating: Boolean) {
+        val opened = translation.takeIf { deck?.panel is EditPanel } ?: return controller.onBackspace(repeating)
+        // Traduciendo, las teclas borran en la barra; el panel de editar, en la app, como sus demás botones.
+        opened.restart()
+        target.sendBackspace()
+    }
     override fun say(text: String) { deck?.strip?.say(text) }
 
     override fun launch(intent: Intent) {

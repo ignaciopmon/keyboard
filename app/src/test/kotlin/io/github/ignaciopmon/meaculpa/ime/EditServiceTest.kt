@@ -183,6 +183,24 @@ class EditServiceTest {
         assertEquals("Seleccionar todo", label(cut))
     }
 
+    @Test fun `con el traductor abierto, borrar en el panel borra en la app`() {
+        Translator.replace(FakeTranslator())
+        type("uno dos ")
+        service.run(Shortcut.TRANSLATE); pass(20)
+        type("hola")
+        assertEquals("uno dos hello", text.lowercase())
+        service.show(Place.EDITING); pass(20)
+        val panel = deck.panel as EditPanel
+        val erase = (0 until panel.childCount).map(panel::getChildAt).first { it.contentDescription == "Borrar" }
+        erase.performClick(); report()
+        assertEquals("uno dos hell", text.lowercase())
+        edit(Edit.SELECT_ALL)
+        erase.performClick(); report()
+        assertEquals("", text)
+        service.run(Shortcut.TRANSLATE); pass(20)
+        Translator.replace(null)
+    }
+
     @Test fun `el menu guarda el orden y la tira se entera`() {
         service.onHoldShortcut(Shortcut.UNDO); pass(600)
         val panel = deck.panel as ShortcutsPanel
