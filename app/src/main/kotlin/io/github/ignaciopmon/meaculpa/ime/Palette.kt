@@ -8,7 +8,7 @@ import androidx.annotation.ColorInt
 import androidx.annotation.ColorRes
 
 /** Colores del teclado y de la app. Con Android 12 o más salen del fondo de pantalla. */
-class Palette(
+data class Palette(
     val dark: Boolean,
     @ColorInt val background: Int,
     @ColorInt val key: Int,

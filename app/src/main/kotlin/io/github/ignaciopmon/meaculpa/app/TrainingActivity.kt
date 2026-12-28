@@ -48,6 +48,9 @@ class TrainingActivity : Activity() {
     private var position = 0
     private var missed = 0
     private var waiting = false
+    /** Se ha señalado un toque demasiado lejano en esta frase. */
+    private var strayed = false
+    private var warned = false
     private val samples = ArrayList<Sample>()
     private var geometry: Geometry? = null
 
@@ -104,6 +107,7 @@ class TrainingActivity : Activity() {
         position = 0
         missed = 0
         waiting = false
+        strayed = false
         paint()
     }
 
@@ -124,7 +128,13 @@ class TrainingActivity : Activity() {
         val key = letters.keyFor(wanted) ?: return
         if (abs(key.offsetX(x)) > REACH || abs(y - key.cy) > REACH) {
             note.text = getString(R.string.training_far, "«${key.label.ifEmpty { "␣" }}»")
+            strayed = true
+            warned = true
             return
+        }
+        if (warned) {
+            warned = false
+            note.text = ""
         }
         samples += Sample(key, x, y)
         profile.model.learn(key, x, y, 1f)
@@ -148,8 +158,11 @@ class TrainingActivity : Activity() {
 
     private fun finishPhrase() {
         waiting = true
-        note.text = if (missed == 0) getString(R.string.training_perfect)
-        else resources.getQuantityString(R.plurals.training_missed, missed, missed)
+        note.text = when {
+            missed > 0 -> resources.getQuantityString(R.plurals.training_missed, missed, missed)
+            strayed -> ""
+            else -> getString(R.string.training_perfect)
+        }
         geometry = profile.geometry(letters)
         keyboard.setGeometry(geometry!!, true)
         brain.learned(profile)

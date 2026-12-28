@@ -327,7 +327,8 @@ class KeyboardUiTest : KeyboardController.Host {
         var erased = 0
         override fun onEmoji(emoji: String) { emojis += emoji }
         override fun onBackspace(repeating: Boolean) { erased++ }
-        override fun onLetters() = Unit
+        var letters = 0
+        override fun onLetters() { letters++ }
     }
 
     private fun panel(picked: Picked): EmojiView {
@@ -364,6 +365,12 @@ class KeyboardUiTest : KeyboardController.Host {
         panel.touch(MotionEvent.ACTION_UP, a); pass(60)
         assertEquals(7, picked.emojis.size)
         assertTrue(picked.emojis[5] != picked.emojis[6])
+        // "abc" actúa al bajar el dedo, para no comerse la primera letra del otro pulgar.
+        panel.touch(MotionEvent.ACTION_DOWN, 40f to panel.height - 40f)
+        assertEquals(1, picked.letters)
+        panel.touch(MotionEvent.ACTION_UP, 40f to panel.height - 40f); pass(60)
+        assertEquals(1, picked.letters)
+        assertEquals(7, picked.emojis.size)
         // Borrar se detiene al levantar el dedo.
         val delete = panel.width - 40f to panel.height - 40f
         panel.touch(MotionEvent.ACTION_DOWN, delete); pass(1000); panel.touch(MotionEvent.ACTION_UP, delete)

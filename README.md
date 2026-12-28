@@ -16,7 +16,7 @@ La idea es de [TAI (@ta1yo1022)](https://x.com/ta1yo1022/status/2137180338984272
 - Cuando borras una letra y pones otra vecina, entiende que tu dedo iba bien y que la tecla estaba mal puesta. Le quita el toque a la letra equivocada y se lo da a la buena. Con la autocorrección hace lo mismo.
 - En el entrenamiento (un minuto, cuatro frases) sabe qué letra toca en cada momento y aprende también de los fallos.
 
-Si el toque cayó lejos de la letra nueva, no lo cuenta: cambiaste de idea, o escribiste «v» por «b».
+Si el toque no cuadra con tu manera de buscar la letra nueva, no lo cuenta: cambiaste de idea, o escribiste «v» por «b».
 
 **También corrige mejor.** Las sugerencias comparan tus toques con *tu* forma de pulsar cada letra, no con el centro de la tecla.
 
@@ -24,7 +24,7 @@ Si el toque cayó lejos de la letra nueva, no lo cuenta: cambiaste de idea, o es
 
 ## Privacidad
 
-La app no pide ningún permiso, tampoco el de Internet: lo que escribes no puede salir del móvil. Guarda medias y recuentos por tecla, las palabras que repites y no están en el diccionario, y tus emojis recientes. No aprende en contraseñas ni en campos en modo incógnito, y todo se puede borrar desde la app.
+La app no pide ningún permiso, tampoco el de Internet: lo que escribes no puede salir del móvil. Guarda medias y recuentos por tecla, las palabras que repites y no están en el diccionario, las que le has impedido corregir y tus emojis recientes. No aprende en contraseñas ni en campos en modo incógnito, y todo se puede borrar desde la app.
 
 ## Qué incluye
 

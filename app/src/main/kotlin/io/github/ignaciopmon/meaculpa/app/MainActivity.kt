@@ -215,8 +215,13 @@ class MainActivity : Activity() {
         timeBar.max = 1000
         timeBar.progress = 1000
         timeline.visibility = if (profile.history.isEmpty()) View.GONE else View.VISIBLE
-        mapText.text = getString(if (stats.taps == 0) R.string.map_empty else R.string.map_hint)
-        train.text = getString(if (stats.taps == 0) R.string.train else R.string.train_again)
+        mapText.text = getString(
+            when {
+                stats.taps > 0 -> R.string.map_hint
+                Ui.isLandscape(this@MainActivity) -> R.string.map_empty_landscape
+                else -> R.string.map_empty
+            },
+        )
 
         numbers.visibility = if (stats.taps == 0) View.GONE else View.VISIBLE
         numbers.removeAllViews()
@@ -224,9 +229,11 @@ class MainActivity : Activity() {
         listOf(stats.taps to R.string.stats_taps, stats.blames to R.string.stats_blames, stats.rescued to R.string.stats_rescued).forEach { (n, label) ->
             numbers.addView(column().apply {
                 setPadding(dp(4), 0, dp(8), 0)
-                val shown = format.format(n)
-                val size = if (shown.length > 6) 20f else if (shown.length > 5) 24f else 28f
-                add(text(shown, size, if (label == R.string.stats_blames) palette.blame else palette.text, medium = true).apply { maxLines = 1 })
+                // El número se encoge si no cabe: partido o recortado sería otro número.
+                val number = text(format.format(n), 28f, if (label == R.string.stats_blames) palette.blame else palette.text, medium = true)
+                number.maxLines = 1
+                number.setAutoSizeTextTypeUniformWithConfiguration(10, 28, 1, TypedValue.COMPLEX_UNIT_SP)
+                addView(number, LinearLayout.LayoutParams(LinearLayout.LayoutParams.MATCH_PARENT, number.lineHeight + dp(4)))
                 add(text(getString(label), 13f, palette.muted))
             }, LinearLayout.LayoutParams(0, WRAP_CONTENT, 1f))
         }

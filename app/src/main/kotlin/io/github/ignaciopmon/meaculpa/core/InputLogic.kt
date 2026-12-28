@@ -56,7 +56,10 @@ class InputLogic(
     private var lastCorrection: Correction? = null
     /** Palabra que el usuario ha rescatado de la autocorrección: no se vuelve a tocar. */
     private var protectedWord: String? = null
-    private var undoneWord: String? = null
+    /** La corrección que se acaba de deshacer con borrar. */
+    private var undone: Correction? = null
+    /** Corrección cerrada con un punto: puede resultar que era el principio de una dirección. */
+    private var dotted: Correction? = null
     /** La palabra va pegada a una arroba, un punto, una cifra…: es una dirección o un usuario. */
     private var glued = false
     private var autoSpace = false
@@ -86,7 +89,8 @@ class InputLogic(
         composing.setLength(0)
         lastCorrection = null
         protectedWord = null
-        undoneWord = null
+        undone = null
+        dotted = null
         glued = false
         autoSpace = false
         lastSpaceAt = 0
@@ -129,7 +133,7 @@ class InputLogic(
         if (composing.isEmpty() && insideWord()) {
             target.commit(c.toString())
         } else {
-            if (composing.isEmpty()) glued = isGlue(target.textBefore(1).firstOrNull())
+            if (composing.isEmpty()) glued = isGlue(target.textBefore(2))
             composing.append(c)
             target.compose(composing.toString())
         }
@@ -141,12 +145,22 @@ class InputLogic(
         target.textAfter(1).firstOrNull()?.let(Letters::isWordChar) == true ||
         target.textBefore(1).firstOrNull()?.let(Letters::isWordChar) == true
 
-    private fun isGlue(c: Char?) = c != null && (c in "@._/#\\" || Character.isDigit(c))
+    /** ¿Lo que se escriba detrás de [before] forma parte de una dirección o un usuario? */
+    private fun isGlue(before: String): Boolean {
+        val c = before.lastOrNull() ?: return false
+        if (c != '.') return c in "@_/#\\" || Character.isDigit(c)
+        // "bueno...mañana" son puntos suspensivos, no una dirección.
+        val previous = before.getOrNull(before.length - 2) ?: return false
+        return Character.isLetterOrDigit(previous) || previous in "@_/#\\-"
+    }
 
     private fun separator(text: String, tap: Tap?, now: Long) = target.batch {
         val hadWord = composing.isNotEmpty()
         val swallowSpace = autoSpace && text.length == 1 && text[0] in CLOSING
+        val segment = composing.toString()
+        val start = dotted
         if (hadWord) closeWord(text) else lastCorrection = null
+        if (start != null) keepAddress(start, segment, text)
 
         when {
             text == " " && autoSpace -> {
@@ -177,6 +191,24 @@ class InputLogic(
         put(text, tap)
     }
 
+    /** "mariag.lopez@": lo de antes del punto no era el final de una frase, así que vuelve como se tecleó. */
+    private fun keepAddress(start: Correction, segment: String, separator: String) {
+        val ending = segment.lowercase()
+        val isAddress = separator == "@" ||
+            // "También.es que…" sin espacio es más corriente que un dominio con la tilde quitada.
+            ending in DOMAINS && (ending != "es" || Letters.bare(start.typed) != Letters.bare(start.applied))
+        if (isAddress) {
+            val token = target.textBefore(96).takeLastWhile { !it.isWhitespace() }
+            val at = token.lastIndexOf(start.applied + ".")
+            if (at >= 0) {
+                target.deleteBefore(token.length - at)
+                memory.reset(memory.absoluteCursor - (token.length - at))
+                put(start.typed + token.substring(at + start.applied.length), null)
+            }
+        }
+        if (isAddress || separator.isBlank()) dotted = null
+    }
+
     private fun afterWordSpace(): Boolean {
         val before = target.textBefore(2)
         return before.length == 2 && before[1] == ' ' && Character.isLetterOrDigit(before[0])
@@ -191,23 +223,31 @@ class InputLogic(
         val typed = composing.toString()
         // Solo se corrige al terminar de verdad la palabra: "wifi2" o "yo@" se dejan como están.
         val ends = separator == " " || separator in CLOSING || separator == "…"
-        val fix = if (ends) suggestions.takeIf { it.typed == typed }?.correction else null
+        val rejected = undone?.takeIf { it.typed == typed }
+        val fix = when {
+            !ends -> null
+            // "mañana " + borrar + ",": se quería quitar el espacio, no la tilde.
+            rejected != null && separator != " " && Letters.bare(rejected.applied) == Letters.bare(typed) -> rejected.applied
+            else -> suggestions.takeIf { it.typed == typed }?.correction
+        }
         if (fix != null) {
             target.commit(fix)
             memory.replaced(typed.length, fix)
             lastCorrection = Correction(typed, fix, separator)
+            if (separator == ".") dotted = lastCorrection
         } else {
             target.finishComposing()
             lastCorrection = null
             if (traits.learn && ends && !glued) {
-                if (typed == undoneWord) listener.onCorrectionRejected(typed)
+                if (rejected != null && separator == " ") listener.onCorrectionRejected(typed)
                 val word = typed.trimEnd('\'')
-                if (word.length > 1) listener.onWordKept(word)
+                // Volver a cerrar una palabra que ya estaba escrita no es repetirla.
+                if (word.length > 1 && (typed != protectedWord || rejected != null)) listener.onWordKept(word)
             }
         }
         if (traits.learn && !glued) listener.onWordDone(fix ?: typed)
         protectedWord = null
-        undoneWord = null
+        undone = null
         glued = false
         composing.setLength(0)
     }
@@ -219,7 +259,7 @@ class InputLogic(
             target.commit(word)
             if (word != typed) memory.replaced(typed.length, word)
             if (traits.learn && !glued) {
-                if (word == typed) listener.onWordKept(word)
+                if (word == typed && (typed != protectedWord || undone != null)) listener.onWordKept(word)
                 listener.onWordDone(word)
             }
             // El espacio, solo si detrás no hay nada: al arreglar una palabra anterior ya está puesto,
@@ -229,7 +269,7 @@ class InputLogic(
             composing.setLength(0)
             lastCorrection = null
             protectedWord = null
-            undoneWord = null
+            undone = null
             glued = false
             if (open) put(" ", null)
             autoSpace = open
@@ -278,7 +318,7 @@ class InputLogic(
         }
         lastCorrection = null
         protectedWord = null
-        undoneWord = null
+        undone = null
         glued = false
         val before = target.textBefore(64)
         val end = before.trimEnd().length
@@ -300,7 +340,8 @@ class InputLogic(
         target.compose(fixed.typed)
         fixed.typed.forEach { memory.typed(it, null) }
         protectedWord = fixed.typed
-        undoneWord = fixed.typed
+        undone = fixed
+        dotted = null
     }
 
     fun enter() {
@@ -323,7 +364,7 @@ class InputLogic(
         if (word.isEmpty() || word.length > 24 || !target.recompose(word.length)) return
         composing.append(word)
         protectedWord = word
-        glued = isGlue(before.getOrNull(before.length - word.length - 1))
+        glued = isGlue(before.dropLast(word.length))
         if (!memory.endsWith(word)) {
             memory.reset(memory.absoluteCursor - word.length)
             word.forEach { memory.typed(it, null) }
@@ -352,5 +393,6 @@ class InputLogic(
     companion object {
         private const val CLOSING = ".,;:!?)"
         private const val DOUBLE_SPACE_MS = 700L
+        private val DOMAINS = "com es org net eu info gob edu io app cat gal eus pt br uk mx ar co cl pe tv".split(' ').toSet()
     }
 }

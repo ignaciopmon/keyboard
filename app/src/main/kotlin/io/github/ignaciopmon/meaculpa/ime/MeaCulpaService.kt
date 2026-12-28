@@ -1,11 +1,15 @@
 package io.github.ignaciopmon.meaculpa.ime
 
+import android.annotation.SuppressLint
 import android.content.ComponentName
 import android.content.Intent
 import android.content.SharedPreferences
+import android.content.pm.ActivityInfo
 import android.content.res.Configuration
 import android.inputmethodservice.InputMethodService
 import android.os.Build
+import android.os.Handler
+import android.os.Looper
 import android.os.UserManager
 import android.text.InputType
 import android.view.View
@@ -24,15 +28,19 @@ class MeaCulpaService : InputMethodService(), KeyboardController.Host, EmojiView
     private lateinit var controller: KeyboardController
     private var keyboard: KeyboardView? = null
     private var emoji: EmojiView? = null
-    private var look = ""
+    private var painted: Palette? = null
+    private lateinit var configuration: Configuration
 
     /** Los ajustes se prueban en la misma pantalla en la que se cambian: se aplican al momento. */
     private val onSetting = SharedPreferences.OnSharedPreferenceChangeListener { _, name ->
-        if (name != Settings.EMOJI && isInputViewShown) controller.settingsChanged(target.position)
+        if (name != Settings.EMOJI && isInputViewShown) {
+            if (painted != palette()) restyle() else controller.settingsChanged(target.position)
+        }
     }
 
     override fun onCreate() {
         super.onCreate()
+        configuration = Configuration(resources.configuration)
         brain = Brain.get(this)
         target = EditorTarget({ currentInputConnection }, ::sendDownUpKeyEvents)
         controller = KeyboardController(this, brain, target, this)
@@ -41,15 +49,44 @@ class MeaCulpaService : InputMethodService(), KeyboardController.Host, EmojiView
 
     override fun onDestroy() {
         brain.settings.prefs.unregisterOnSharedPreferenceChangeListener(onSetting)
+        main.removeCallbacks(nudge)
         controller.dispose()
         super.onDestroy()
     }
 
-    private fun currentLook() = with(brain.settings) { "$theme $wallpaper ${resources.configuration.uiMode}" }
+    private fun palette() = Palettes.of(this, brain.settings.theme, brain.settings.wallpaper)
+
+    /**
+     * Si solo cambia el tema se repinta aquí, sin que [InputMethodService] cierre y vuelva a abrir
+     * la ventana.
+     */
+    @SuppressLint("MissingSuperCall")
+    override fun onConfigurationChanged(newConfig: Configuration) {
+        val onlyTheme = configuration.diff(newConfig) and REPAINT.inv() == 0
+        configuration = Configuration(newConfig)
+        if (!onlyTheme) super.onConfigurationChanged(newConfig)
+        if (keyboard != null && painted != palette()) restyle()
+        if (Build.VERSION.SDK_INT >= 36 && isInputViewShown) NUDGES.forEach { main.postDelayed(nudge, it) }
+    }
+
+    /**
+     * En Android 16, si el teclado se redibuja antes de que acabe la transición de cambio de tema,
+     * la ventana se queda transparente. Al cambiar de tamaño, aunque sea un píxel, el sistema
+     * vuelve a aplicarle la visibilidad que toca.
+     */
+    private val main = Handler(Looper.getMainLooper())
+    private val nudge = Runnable { keyboard?.let { it.slack = 1 - it.slack } }
+
+    private fun restyle() {
+        val remembers = emoji?.remembers ?: true
+        setInputView(onCreateInputView())
+        emoji?.remembers = remembers
+        if (isInputViewShown) controller.settingsChanged(target.position)
+    }
 
     override fun onCreateInputView(): View {
-        val palette = Palettes.of(this, brain.settings.theme, brain.settings.wallpaper)
-        look = currentLook()
+        val palette = palette()
+        painted = palette
         val keys = KeyboardView(this, palette)
         val panel = EmojiView(this, palette, brain.settings).apply { visibility = View.GONE }
         panel.listener = this
@@ -105,9 +142,12 @@ class MeaCulpaService : InputMethodService(), KeyboardController.Host, EmojiView
         target.attach(info)
     }
 
-    override fun onStartInputView(info: EditorInfo, restarting: Boolean) {
+    override fun onStartInputView(info: EditorInfo?, restarting: Boolean) {
         super.onStartInputView(info, restarting)
-        if (look != currentLook()) setInputView(onCreateInputView())
+        // Recién arrancado el proceso puede pedirse el teclado antes de saber para qué campo; en
+        // cuanto se sepa, Android vuelve a llamar.
+        if (info == null) return
+        if (painted != palette()) setInputView(onCreateInputView())
         onLetters()
         emoji?.remembers = !EditorTarget.isPassword(info) && !EditorTarget.isIncognito(info)
         val landscape = resources.configuration.orientation == Configuration.ORIENTATION_LANDSCAPE
@@ -187,6 +227,12 @@ class MeaCulpaService : InputMethodService(), KeyboardController.Host, EmojiView
     }
 
     private companion object {
+        /** La transición dura menos de medio segundo, pero en un móvil ocupado puede tardar más. */
+        val NUDGES = longArrayOf(600, 1_500, 4_000)
+
+        /** Claro u oscuro, y los colores del fondo de pantalla, que Android cambia como recursos. */
+        const val REPAINT = ActivityInfo.CONFIG_UI_MODE or Int.MIN_VALUE
+
         val ADDRESSES = setOf(
             InputType.TYPE_TEXT_VARIATION_URI, InputType.TYPE_TEXT_VARIATION_EMAIL_ADDRESS,
             InputType.TYPE_TEXT_VARIATION_WEB_EMAIL_ADDRESS,

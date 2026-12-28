@@ -44164,12 +44164,12 @@ iorquina	260
 iorquino	279
 iorquinos	254
 iorubá	209
-ios	338
+iOS	338
 iota	238
 Iowa	297
 IP	411
 IPA	317
-ipad	307
+iPad	307
 Ipameri	205
 Ipanema	376
 Ipatinga	317
@@ -44178,7 +44178,7 @@ IPCA	232
 IPCC	288
 Ipea	258
 Iperó	205
-iphone	357
+iPhone	357
 IPI	284
 Ipiaú	213
 Ipiranga	376
@@ -44585,7 +44585,7 @@ ituano	280
 Ituberá	190
 Ituiutaba	264
 Itumbiara	276
-itunes	337
+iTunes	337
 itupeva	226
 Ituporanga	216
 Iturama	195
@@ -58356,7 +58356,7 @@ PGA	244
 PGR	359
 PH	372
 phantom	153
-PHD	347
+PhD	347
 phi	148
 phil	242
 Philip	310
@@ -59055,7 +59055,7 @@ playing	168
 playlist	186
 playoffs	168
 plays	176
-playstation	305
+PlayStation	305
 plaza	230
 PLC	332
 PLD	197
@@ -79373,7 +79373,7 @@ xaveco	223
 Xavier	408
 xaxado	219
 xaxim	238
-xbox	331
+Xbox	331
 XC	236
 Xe	269
 xeique	284
@@ -79501,7 +79501,7 @@ your	299
 yours	162
 yourself	196
 youth	216
-youtube	408
+YouTube	408
 yuan	200
 yum	142
 yuppie	191

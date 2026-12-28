@@ -22,11 +22,12 @@
 
     <string name="setup_title">Dos pasos y a escribir</string>
     <string name="setup_enable">Activar Mea Culpa</string>
-    <string name="setup_enable_text">Android avisará de que un teclado puede ver lo que escribes. Este no tiene permiso de Internet: nada sale del móvil.</string>
+    <string name="setup_enable_text">Enciende su interruptor. Android avisará de que un teclado puede ver lo que escribes. Este no tiene permiso de Internet: nada sale del móvil.</string>
     <string name="setup_choose">Usarlo como teclado</string>
-    <string name="setup_choose_text">Elige «Mea Culpa» en la lista.</string>
+    <string name="setup_choose_text">En la lista, toca «Mea Culpa» o el «Español» que sale debajo.</string>
 
     <string name="map_title">Tus teclas</string>
+    <string name="map_empty_landscape">Con el móvil en horizontal aprendo aparte, y estas teclas aún son las de fábrica. Escribe así y verás cómo cambian.</string>
     <string name="map_empty">Aún son las de fábrica. Entrena un minuto o escribe con normalidad y verás cómo cambian.</string>
     <string name="map_hint">Cada mancha es donde cae tu dedo. Toca una tecla para ver el detalle.</string>
     <string name="map_then">Al principio</string>
@@ -41,7 +42,6 @@
     <string name="map_and">%1$s y %2$s</string>
 
     <string name="train">Entrenar en un minuto</string>
-    <string name="train_again">Volver a entrenar</string>
     <string name="try_hint">Prueba a escribir aquí</string>
 
     <string name="stats_taps">toques aprendidos</string>
@@ -74,7 +74,7 @@
     <string name="opt_vibrate">Vibrar al pulsar</string>
 
     <string name="section_privacy">Lo que guarda</string>
-    <string name="privacy_text">De tus toques solo guarda medias y recuentos por tecla, nunca el texto. También apunta las palabras que repites y no están en el diccionario (%1$d ahora) y tus emojis recientes. No aprende en contraseñas ni en modo incógnito.</string>
+    <string name="privacy_text">De tus toques solo guarda medias y recuentos por tecla, nunca el texto. También apunta las palabras que repites y no están en el diccionario y las que me has impedido corregir (%1$d ahora entre todas), y tus emojis recientes. No aprende en contraseñas ni en modo incógnito.</string>
     <string name="forget_touch">Olvidar mis pulgares</string>
     <string name="forget_words">Olvidar mis palabras</string>
     <string name="forget_touch_ask">Las teclas volverán a su forma de fábrica y se perderá lo aprendido.</string>

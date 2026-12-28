@@ -140,8 +140,9 @@ class EditorTarget(
             text = if (by < 0) text.dropLast(n) else text.drop(n)
             room += n
         }
-        if (room == 0) return false
-        val to = cursor + if (by < 0) -room else room
+        // Con texto seleccionado se sale por el lado hacia el que se mueve.
+        if (room == 0 && !hasSelection()) return false
+        val to = if (by < 0) minOf(cursor, selectionEnd) - room else maxOf(cursor, selectionEnd) + room
         connection()?.setSelection(to, to)
         moved(to)
         composeStart = -1

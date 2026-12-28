@@ -165,6 +165,10 @@ class EmojiView(context: Context, palette: Palette, private val settings: Settin
                 listener?.onBackspace(false)
                 erasing = true
                 postDelayed(erase, 400)
+            } else if (e.y > viewport && e.x < 56f * density) {
+                // Al bajar el dedo: el otro pulgar puede ir ya camino de la primera letra.
+                pending = null
+                listener?.onLetters()
             }
             return true
         }
@@ -202,8 +206,7 @@ class EmojiView(context: Context, palette: Palette, private val settings: Settin
         pending = null
         val side = 56f * density
         if (y > viewport) {
-            if (x < side) listener?.onLetters()
-            else if (x < width - side) {
+            if (x in side..width - side) {
                 val i = ((x - side) / ((width - 2 * side) / max(1, all().size))).toInt().coerceIn(0, max(0, all().size - 1))
                 val to = min(sectionTop(i) - 6f * density, maxScroll())
                 scroller.startScroll(0, scroll.toInt(), 0, (to - scroll).toInt(), 260)

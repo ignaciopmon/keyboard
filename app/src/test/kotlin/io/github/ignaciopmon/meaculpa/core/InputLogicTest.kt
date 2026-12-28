@@ -310,6 +310,78 @@ class InputLogicTest {
         val read = Dictionary.read(slow)
         assertEquals(listOf(500, 400, 300), listOf("casa", "cádiz", "zoo").map(read::frequency))
         assertEquals("Cádiz", read.spelling("cádiz"))
-        assertEquals(110_043, dictionary("es").size)
+        assertEquals(110_042, dictionary("es").size)
+    }
+
+    @Test fun `marcas y direcciones con sus letras`() {
+        val s = Session(listOf("es", "en"))
+        assertEquals("mira www.renfe.com en el iPhone o en YouTube ", s.type("mira www.renfe.com en el iphone o en youtube ").field.text)
+    }
+
+    // --- Segunda revisión --------------------------------------------------------------------
+
+    @Test fun `una palabra sin tilde no se convierte en otra`() {
+        val s = Session()
+        assertEquals("se comió las mías ", s.type("se comio las mias ").field.text)
+        assertEquals("el teléfono sonó ", Session().type("el telefono sono ").field.text)
+        assertEquals("no quiero líos ", Session().type("no quiero lios ").field.text)
+        assertEquals("me comí una pizza y ya salió ", Session().type("me comi una pizza y ya salio ").field.text)
+    }
+
+    @Test fun `el presente no se vuelve pasado`() {
+        for (text in listOf("te confirmo la cita ", "os informo de que participo ", "yo os visito y os indico ")) {
+            assertEquals(text, Session().type(text).field.text)
+        }
+        assertEquals("el último número ", Session().type("el ultimo numero ").field.text)
+    }
+
+    @Test fun `las siglas se quedan`() {
+        for (word in listOf("SEPE", "VOX", "CNI", "SEUR", "UAM", "ERTE")) assertEquals("$word ", Session().type("$word ").field.text)
+        assertEquals("MAÑANA TAMBIÉN ", Session().type("MANANA TAMBIEN ").field.text)
+    }
+
+    @Test fun `quitar el espacio para poner una coma no quita la tilde`() {
+        val s = Session()
+        assertEquals("mañana,", s.type("manana <,").field.text)
+        assertTrue(s.rejected.isEmpty())
+        assertEquals("mañana, mañana. ", s.type(" manana <. ").field.text)
+        assertEquals("mañana, mañana. manana ", s.type("manana < ").field.text)
+        assertEquals(setOf("manana"), s.rejected.toSet())
+    }
+
+    @Test fun `el principio de una direccion vuelve como se escribio`() {
+        for (text in listOf("escribe a mariag.lopez@gmail.com ", "joseg.perez@gmail.com ", "mira en alsa.es ", "glovo.com ", "sepe.com, ")) {
+            assertEquals(text, Session().type(text).field.text)
+        }
+        val s = Session().type("hasta manana.")
+        assertEquals("hasta mañana. Voy ", s.type(" Voy ").field.text)
+        assertEquals("también.es que ", Session().type("tambien.es que ").field.text)
+        // Las posiciones siguen cuadrando después del cambio.
+        val t = Session().type("ve a glovo.com hoy")
+        assertEquals(t.field.text.length, t.memory.absoluteCursor)
+    }
+
+    @Test fun `iPhone al empezar la frase`() {
+        val s = Session()
+        s.type("Iphone nuevo ")
+        assertEquals("iPhone nuevo ", s.field.text)
+    }
+
+    @Test fun `volver a cerrar una palabra no es repetirla`() {
+        val s = Session().type("le escribo a zurine <.")
+        assertEquals(1, s.kept.count { it.startsWith("zuri") })
+    }
+
+    @Test fun `puntos suspensivos sin espacio`() {
+        assertEquals("vale...mañana hablamos ", Session().type("vale...manana hablamos ").field.text)
+    }
+
+    @Test fun `con solo las palabras propias no se corrige nada`() {
+        val own = Dictionary.of(mapOf("aquest" to 420, "molt" to 420))
+        val decoder = Decoder(Geometry(LETTERS), listOf(Source(own, personal = true)))
+        for (word in listOf("aquesta", "aques", "molts")) {
+            val taps = word.map { c -> LETTERS.keyFor(c)!!.let { Tap(it.cx, it.cy, it.id) } }
+            assertEquals(word, null, decoder.suggest(word, taps).correction)
+        }
     }
 }

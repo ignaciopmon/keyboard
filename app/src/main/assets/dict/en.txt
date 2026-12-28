@@ -11275,7 +11275,7 @@ eats	395
 eau	315
 eaves	285
 eavesdropping	286
-EBAY	404
+eBay	404
 ebb	304
 Eben	265
 Ebert	296
@@ -17191,7 +17191,7 @@ HST	264
 ht	338
 HTML	365
 Hts	266
-HTTP	481
+http	481
 https	372
 Huang	339
 hub	408
@@ -18826,15 +18826,15 @@ ionization	303
 ionized	262
 ionizing	277
 ions	352
-IOS	412
+iOS	412
 iota	297
 Iowa	433
 IP	404
 IPA	331
-IPAD	410
-iphone	373
+iPad	410
+iPhone	373
 IPO	337
-IPOD	369
+iPod	369
 Ipswich	341
 IQ	369
 Iqbal	301
@@ -18993,7 +18993,7 @@ Ito	316
 its	614
 itself	510
 ITU	290
-itunes	325
+iTunes	325
 iv	438
 Ivan	386
 ive	332
@@ -20746,7 +20746,7 @@ link	499
 linkage	314
 linkages	285
 linked	454
-linkedin	293
+LinkedIn	293
 linking	396
 links	472
 linn	306
@@ -22071,7 +22071,7 @@ MC	400
 mccain	307
 mccarthy	304
 MCCOY	357
-mcdonald	307
+McDonald	307
 mcdonald's	320
 MCGEE	337
 MCI	272
@@ -25899,7 +25899,7 @@ payoff	325
 payoffs	269
 payout	336
 payouts	306
-paypal	305
+PayPal	305
 payroll	376
 payrolls	275
 pays	426
@@ -26339,7 +26339,7 @@ phased	333
 phases	383
 phasing	298
 phat	279
-PHD	407
+PhD	407
 pheasant	303
 pheasants	263
 Phelps	355
@@ -26771,7 +26771,7 @@ playmate	282
 playoff	413
 playoffs	421
 plays	484
-playstation	324
+PlayStation	324
 playtime	300
 playwright	339
 playwrights	289
@@ -39288,7 +39288,7 @@ Wien	278
 wiener	317
 wife	523
 wife's	388
-WIFI	394
+wifi	394
 wig	364
 Wigan	342
 Wiggins	332
@@ -39718,7 +39718,7 @@ WW	333
 wwe	327
 WWI	315
 WWII	361
-WWW	337
+www	337
 WY	288
 Wyatt	356
 Wye	277
@@ -39727,7 +39727,7 @@ Wynn	311
 Wyoming	378
 X's	296
 Xavier	349
-xbox	349
+Xbox	349
 Xe	273
 xenon	290
 xenophobia	306
@@ -39890,7 +39890,7 @@ yous	294
 youth	475
 youthful	358
 youths	361
-youtube	396
+YouTube	396
 yow	273
 Ypres	275
 yr	379

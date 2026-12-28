@@ -77,13 +77,23 @@ def misspelled(words, dic):
     return set(run.stdout.split("\n"))
 
 
+# Grafías que los correctores ortográficos no conocen o dan solo como sigla.
+SPELLED = {w.lower(): w for w in (
+    "www http https wifi iOS iPad iPhone iPod iTunes eBay PhD YouTube LinkedIn PayPal PlayStation Xbox McDonald"
+).split()}
+
+
+# El corrector las acepta, pero casi siempre son la versión sin tilde de otra.
+MISTAKES = {"es": {"salio"}}
+
+
 def build(lang):
     dic, letters, singles, limit = LANGS[lang]
     letters = set(letters)
     candidates = [
         w for w in wordfreq.top_n_list(lang, 400000, wordlist="best")
         if len(w) <= 24 and set(w) <= letters and not w.startswith("'") and not w.endswith("'")
-        and (len(w) > 1 or w in singles)
+        and (len(w) > 1 or w in singles) and w not in MISTAKES.get(lang, ())
     ]
     bad_lower = misspelled(candidates, dic)
     rest = [w for w in candidates if w in bad_lower]
@@ -107,6 +117,8 @@ def build(lang):
         zipf = wordfreq.zipf_frequency(w, lang)
         if w in FORCED[lang]:
             shown = FORCED[lang][w]
+        elif w in SPELLED:
+            shown = SPELLED[w]
         elif w not in bad_lower:
             shown = w
         elif fold(w) in accepted_folds and accepted_folds[fold(w)] >= zipf - 0.3:

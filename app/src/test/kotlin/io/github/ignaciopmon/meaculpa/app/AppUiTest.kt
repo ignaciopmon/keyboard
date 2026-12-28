@@ -102,4 +102,38 @@ class AppUiTest {
         assertEquals(0, brain.portrait.stats.taps)
         assertTrue(brain.portrait.model.stats.isEmpty())
     }
+
+    @Test fun `el aviso de lejos se borra al acertar`() {
+        val activity = Robolectric.buildActivity(TrainingActivity::class.java).setup().get()
+        pass(100)
+        val keyboard = views(activity.window.decorView).filterIsInstance<KeyboardView>().single()
+        val phrase = activity.texts().single { it in activity.resources.getStringArray(R.array.training_phrases) }
+        fun at(id: String) = keyboard.painter.keys.first { it.key.id == id }
+        val first = at(Letters.base(phrase[0]).toString())
+        val far = at(if (first.key.cx > 5) "q" else "p")
+        activity.tap(far.cx, far.cy, keyboard); pass(60)
+        assertTrue(activity.texts().any { "Demasiado lejos" in it })
+        activity.tap(first.cx, first.cy, keyboard); pass(60)
+        assertTrue(activity.texts().none { "Demasiado lejos" in it })
+    }
+
+    @Test @Config(fontScale = 2f, qualifiers = "es-w360dp-h740dp-port-xxhdpi")
+    fun `con letra enorme los numeros salen enteros`() {
+        val brain = Brain.get(RuntimeEnvironment.getApplication())
+        brain.portrait.stats.taps = 123_456
+        val main = Robolectric.buildActivity(MainActivity::class.java).setup().get()
+        pass(100)
+        val number = views(main.window.decorView).filterIsInstance<TextView>().single { it.text.toString() == "123.456" }
+        assertEquals(1, number.layout.lineCount)
+        assertTrue("${number.layout.getLineWidth(0)} en ${number.width}", number.layout.getLineWidth(0) <= number.width)
+        assertTrue(number.layout.height <= number.height)
+        picture("letra-enorme", main.window.decorView)
+    }
+
+    @Test @Config(qualifiers = "es-w891dp-h411dp-land-420dpi")
+    fun `en horizontal explica que aprende aparte`() {
+        Brain.get(RuntimeEnvironment.getApplication()).portrait.stats.taps = 210
+        val main = Robolectric.buildActivity(MainActivity::class.java).setup().get()
+        assertTrue(main.texts().toString(), views(main.window.decorView).filterIsInstance<TextView>().any { "en horizontal aprendo aparte" in it.text })
+    }
 }

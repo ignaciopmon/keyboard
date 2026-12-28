@@ -159,12 +159,17 @@ object Letters {
 
     fun fold(word: String): String = buildString(word.length) { word.forEach { append(base(it)) } }
 
+    /** Como [fold], pero también con la ñ: "manana" y "mañana" son la misma palabra mal acentuada. */
+    fun bare(word: String): String = fold(word).replace('ñ', 'n')
+
     fun isWordChar(c: Char) = Character.isLetter(c)
 
     /** Aplica a [word] las mayúsculas con las que se tecleó [typed]. */
     fun matchCase(word: String, typed: String): String = when {
         typed.isEmpty() -> word
         typed.length > 1 && typed.all { !Character.isLetter(it) || Character.isUpperCase(it) } -> word.uppercase()
+        // "iPhone" empieza la frase tal cual.
+        Character.isLowerCase(word[0]) && word.any(Character::isUpperCase) -> word
         Character.isUpperCase(typed[0]) -> word.replaceFirstChar { it.uppercaseChar() }
         else -> word
     }

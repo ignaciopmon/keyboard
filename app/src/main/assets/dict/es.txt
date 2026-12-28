@@ -62408,10 +62408,10 @@ ionizados	152
 ionizante	222
 ionizantes	228
 ionosfera	210
-ios	350
+iOS	350
 iota	224
-ipad	306
-iphone	353
+iPad	306
+iPhone	353
 ir	565
 ira	432
 iracunda	245
@@ -95082,7 +95082,6 @@ salineros	169
 salinidad	286
 salino	264
 salinos	235
-salio	405
 salios	161
 salir	536
 salirme	297
@@ -109296,7 +109295,7 @@ writing	149
 wrong	164
 wtf	309
 Xavier	370
-xbox	316
+Xbox	316
 xenofobia	351
 xenón	233
 xi	422
@@ -109414,7 +109413,7 @@ young	243
 your	256
 yourself	148
 youth	174
-youtube	398
+YouTube	398
 yuan	190
 yuca	348
 yucas	226

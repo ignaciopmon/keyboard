@@ -151,16 +151,25 @@ class Decoder(
         // Lo que costaría que la palabra fuera justo lo tecleado.
         val literal = typed.indices.sumOf { i -> literalCost(costs[i], typed[i]).toDouble() }.toFloat()
         val best = ranked.firstOrNull { !it.completion }
+        // La misma palabra con su tilde: "comio" es "comió" aunque "como" sea más corriente.
+        val sameLetters = ranked.firstOrNull { !it.completion && Letters.fold(it.word) == Letters.fold(lower) }
+        val shouting = typed.length > 1 && typed.all(Character::isUpperCase)
         val correction = when {
-            best == null || lower in untouchable -> null
+            // Con solo las palabras propias, sin diccionario, todo lo demás parecería una errata.
+            best == null || lower in untouchable || sources.all { it.personal } -> null
             // Una palabra que existe solo se cambia por su versión con tilde o, si algún toque
             // cayó justo en la frontera entre dos teclas, por otra muchísimo más corriente.
             known != null -> best.word.takeIf {
                 // Una tilde puesta a mano no se quita, y a una palabra que existe no se le comen letras.
                 if (accented || letters(it) != letters(lower)) return@takeIf false
+                // "Te confirmo" y "te confirmó" existen las dos y dicen cosas distintas.
+                if (lower.endsWith('o') && it.lowercase() == lower.dropLast(1) + 'ó') return@takeIf false
                 val margin = if (Letters.fold(it) == Letters.fold(lower)) ACCENT_MARGIN else KNOWN_MARGIN
                 it.lowercase() != lower && best.score + margin < literal + rarity(known)
             } ?: spelled?.takeIf { it != lower }
+            sameLetters != null -> best.takeIf { letters(it.word) == letters(lower) && it.score + KNOWN_MARGIN < sameLetters.score }?.word ?: sameLetters.word
+            // En mayúsculas, lo que no está en el diccionario suele ser una sigla: "SEPE", "VOX".
+            shouting && Letters.bare(best.word) != Letters.bare(lower) -> null
             // Mejor dejar en paz las abreviaturas ("ubi", "xq") y los alargamientos ("holaaa").
             // Tampoco las comillas simples ("'hola'") ni los posesivos.
             isShorthand(lower, best.word) || isStretched(lower) || '\'' in lower -> null

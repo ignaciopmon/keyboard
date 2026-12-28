@@ -65,6 +65,10 @@ class KeyboardView(context: Context, palette: Palette) : View(context) {
      * Margen inferior para la barra de navegación. Llega con la ventana ya medida, y en esa pasada
      * el sistema no la deja crecer: hay que volver a pedirlo después o las teclas saldrían aplastadas.
      */
+    /** Píxeles de más por abajo; ver `MeaCulpaService.nudge`. */
+    var slack = 0
+        set(value) { if (field != value) { field = value; requestLayout() } }
+
     var bottomInset = 0
         set(value) { if (field != value) { field = value; requestLayout(); post { requestLayout() } } }
 
@@ -115,7 +119,7 @@ class KeyboardView(context: Context, palette: Palette) : View(context) {
 
     override fun onMeasure(widthSpec: Int, heightSpec: Int) {
         val rows = targetGeometry?.layout?.rowCount ?: 4
-        val wanted = stripHeight + padTop + rows * rowHeight() + padBottom + bottomInset
+        val wanted = stripHeight + padTop + rows * rowHeight() + padBottom + bottomInset + slack
         setMeasuredDimension(MeasureSpec.getSize(widthSpec), resolveSize(wanted.toInt(), heightSpec))
     }
 
@@ -125,7 +129,7 @@ class KeyboardView(context: Context, palette: Palette) : View(context) {
         val geometry = shownGeometry ?: return
         if (width == 0) return
         val rows = geometry.layout.rowCount
-        val space = height - stripHeight - padTop - padBottom - bottomInset
+        val space = height - stripHeight - padTop - padBottom - bottomInset - slack
         painter.place(geometry, sidePad, stripHeight + padTop, (width - 2 * sidePad) / geometry.layout.columns, space / rows)
         invalidate()
     }

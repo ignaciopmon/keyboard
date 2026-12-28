@@ -134,4 +134,19 @@ class EditorTargetTest {
             assertEquals(0, Selection.getSelectionStart(app.text))
         }
     }
+
+    @Test fun `con texto seleccionado el cursor sale por su lado`() {
+        for ((text, end, by, expected) in listOf(
+            listOf("hola mundo", 4, 1, 5), listOf("😀 hola", 2, 1, 3), listOf("hola", 4, 1, 4), listOf("hola", 4, -1, 0),
+        ).map { (a, b, c, d) -> Case(a as String, b as Int, c as Int, d as Int) }) {
+            val app = App(0, text)
+            Selection.setSelection(app.text, 0, end)
+            app.target.observe(text.length, text.length, 0, end)
+            assertTrue(app.target.moveCursor(by))
+            assertEquals(text, expected, Selection.getSelectionStart(app.text))
+            assertEquals(text, expected, Selection.getSelectionEnd(app.text))
+        }
+    }
+
+    private data class Case(val text: String, val end: Int, val by: Int, val expected: Int)
 }
