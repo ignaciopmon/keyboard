@@ -3,6 +3,7 @@ package io.github.ignaciopmon.meaculpa.app
 import android.app.Activity
 import android.app.AlertDialog
 import android.content.Intent
+import android.content.SharedPreferences
 import android.os.Bundle
 import android.provider.Settings as SystemSettings
 import android.text.InputType
@@ -26,6 +27,7 @@ import io.github.ignaciopmon.meaculpa.core.Key
 import io.github.ignaciopmon.meaculpa.core.Layouts
 import io.github.ignaciopmon.meaculpa.core.Page
 import io.github.ignaciopmon.meaculpa.ime.Brain
+import io.github.ignaciopmon.meaculpa.ime.Fonts
 import io.github.ignaciopmon.meaculpa.ime.KeyShape
 import io.github.ignaciopmon.meaculpa.ime.Palettes
 import io.github.ignaciopmon.meaculpa.ime.Profile
@@ -52,7 +54,11 @@ class MainActivity : Activity() {
     private lateinit var privacy: TextView
     private lateinit var look: TextView
     private lateinit var scroll: ScrollView
+    private lateinit var heightBar: SeekBar
+    private lateinit var heightText: TextView
     private val refresh = { showLearned() }
+    // Guardado en un campo: Android solo se queda con una referencia débil.
+    private val onSetting = SharedPreferences.OnSharedPreferenceChangeListener { _, _ -> showSettings() }
 
     override fun onCreate(state: Bundle?) {
         super.onCreate(state)
@@ -90,10 +96,13 @@ class MainActivity : Activity() {
         brain.observe(refresh)
         brain.ensurePersonal()
         showLearned()
+        brain.settings.prefs.registerOnSharedPreferenceChangeListener(onSetting)
+        showSettings()
     }
 
     override fun onStop() {
         brain.ignore(refresh)
+        brain.settings.prefs.unregisterOnSharedPreferenceChangeListener(onSetting)
         super.onStop()
     }
 
@@ -184,6 +193,7 @@ class MainActivity : Activity() {
 
     private fun tryField() = EditText(this).apply {
         hint = getString(R.string.try_hint)
+        typeface = Fonts.of(context).regular
         setTextSize(TypedValue.COMPLEX_UNIT_SP, 17f)
         setTextColor(ui.palette.text)
         setHintTextColor(ui.palette.muted)
@@ -260,7 +270,7 @@ class MainActivity : Activity() {
         confusions.text = getString(R.string.confusions, top.joinToString(", ") { (pair, _) ->
             getString(R.string.confusion, name(pair[0]), name(pair[1]))
         })
-        privacy.text = getString(R.string.privacy_text, brain.personalCount)
+        privacy.text = getString(R.string.privacy_text, brain.ownWords().size)
     }
 
     private fun name(c: Char) = if (c == ' ') getString(R.string.space_name) else "«$c»"
@@ -293,11 +303,11 @@ class MainActivity : Activity() {
         val s = brain.settings
         parent.add(heading(R.string.section_typing))
         parent.add(card(
-            toggle(getString(R.string.opt_adapt), getString(R.string.opt_adapt_text), s.adapt) { s.adapt = it },
-            toggle(getString(R.string.opt_correct), getString(R.string.opt_correct_text), s.correct) { s.correct = it },
-            toggle(getString(R.string.opt_suggest), null, s.suggest) { s.suggest = it },
-            toggle(getString(R.string.opt_predict), getString(R.string.opt_predict_text), s.predict) { s.predict = it },
-            toggle(getString(R.string.opt_confess), getString(R.string.opt_confess_text), s.confess) { s.confess = it },
+            toggle(getString(R.string.opt_adapt), getString(R.string.opt_adapt_text), { s.adapt }) { s.adapt = it },
+            toggle(getString(R.string.opt_correct), getString(R.string.opt_correct_text), { s.correct }) { s.correct = it },
+            toggle(getString(R.string.opt_suggest), null, { s.suggest }) { s.suggest = it },
+            toggle(getString(R.string.opt_predict), getString(R.string.opt_predict_text), { s.predict }) { s.predict = it },
+            toggle(getString(R.string.opt_confess), getString(R.string.opt_confess_text), { s.confess }) { s.confess = it },
         ))
     }
 
@@ -305,9 +315,9 @@ class MainActivity : Activity() {
         val s = brain.settings
         parent.add(heading(R.string.section_bar))
         parent.add(card(
-            toggle(getString(R.string.opt_clipboard), getString(R.string.opt_clipboard_text), s.clipboard) { s.clipboard = it },
-            toggle(getString(R.string.opt_clipboard_chip), null, s.clipboardChip) { s.clipboardChip = it },
-            toggle(getString(R.string.shortcut_incognito), getString(R.string.opt_incognito_text), s.incognito) { s.incognito = it },
+            toggle(getString(R.string.opt_clipboard), getString(R.string.opt_clipboard_text), { s.clipboard }) { s.clipboard = it },
+            toggle(getString(R.string.opt_clipboard_chip), null, { s.clipboardChip }) { s.clipboardChip = it },
+            toggle(getString(R.string.shortcut_incognito), getString(R.string.opt_incognito_text), { s.incognito }) { s.incognito = it },
         ))
     }
 
@@ -316,7 +326,7 @@ class MainActivity : Activity() {
         val names = resources.getStringArray(R.array.language_names)
         parent.add(heading(R.string.section_languages))
         val rows = Settings.LANGUAGES.mapIndexed { i, code ->
-            toggle(names[i], null, code in s.languages) { on ->
+            toggle(names[i], null, { code in s.languages }) { on ->
                 s.languages = if (on) s.languages + code else s.languages - code
                 brain.loadDictionaries()
             }
@@ -333,46 +343,53 @@ class MainActivity : Activity() {
         })
         val rows = ArrayList<View>()
         if (android.os.Build.VERSION.SDK_INT >= android.os.Build.VERSION_CODES.S) {
-            rows += toggle(getString(R.string.opt_wallpaper), null, s.wallpaper) { s.wallpaper = it; recreate() }
+            rows += toggle(getString(R.string.opt_wallpaper), null, { s.wallpaper }) { s.wallpaper = it; recreate() }
         }
-        rows += toggle(getString(R.string.opt_round), null, s.keyShape == KeyShape.ROUND) { s.keyShape = if (it) KeyShape.ROUND else KeyShape.CLASSIC }
-        rows += toggle(getString(R.string.opt_borders), null, s.borders) { s.borders = it }
-        rows += toggle(getString(R.string.opt_molded), getString(R.string.opt_molded_text), s.molded) { s.molded = it }
-        rows += toggle(getString(R.string.opt_number_row), null, s.numberRow) { s.numberRow = it }
-        rows += toggle(getString(R.string.opt_emoji_key), null, s.emojiKey) { s.emojiKey = it }
-        rows += toggle(getString(R.string.opt_popups), null, s.popups) { s.popups = it }
-        rows += toggle(getString(R.string.opt_footprints), null, s.footprints) { s.footprints = it }
-        rows += toggle(getString(R.string.opt_vibrate), null, s.vibrate) { s.vibrate = it }
+        rows += toggle(getString(R.string.opt_round), null, { s.keyShape == KeyShape.ROUND }) { s.keyShape = if (it) KeyShape.ROUND else KeyShape.CLASSIC }
+        rows += toggle(getString(R.string.opt_borders), null, { s.borders }) { s.borders = it }
+        rows += toggle(getString(R.string.opt_molded), getString(R.string.opt_molded_text), { s.molded }) { s.molded = it }
+        rows += toggle(getString(R.string.opt_number_row), null, { s.numberRow }) { s.numberRow = it }
+        rows += toggle(getString(R.string.opt_emoji_key), null, { s.emojiKey }) { s.emojiKey = it }
+        rows += toggle(getString(R.string.opt_popups), null, { s.popups }) { s.popups = it }
+        rows += toggle(getString(R.string.opt_footprints), null, { s.footprints }) { s.footprints = it }
+        rows += toggle(getString(R.string.opt_vibrate), null, { s.vibrate }) { s.vibrate = it }
         rows += heightBar()
         parent.add(card(*rows.toTypedArray()), dp(10))
     }
 
     private fun heightBar(): View = with(ui) {
         val s = brain.settings
-        val value = text(getString(R.string.percent, s.height), 15f, palette.muted)
+        heightText = text("", 15f, palette.muted)
         row().apply {
             minimumHeight = dp(56)
             setPadding(dp(16), dp(10), dp(16), dp(10))
             addView(text(getString(R.string.opt_height), 16f))
-            addView(SeekBar(this@MainActivity).apply {
+            heightBar = SeekBar(this@MainActivity).apply {
                 max = (Settings.MAX_HEIGHT - Settings.MIN_HEIGHT) / 5
-                progress = (s.height - Settings.MIN_HEIGHT) / 5
                 progressTintList = android.content.res.ColorStateList.valueOf(palette.accent)
                 thumbTintList = progressTintList
                 progressBackgroundTintList = android.content.res.ColorStateList.valueOf(palette.muted)
                 contentDescription = getString(R.string.opt_height)
                 setOnSeekBarChangeListener(object : SeekBar.OnSeekBarChangeListener {
                     override fun onProgressChanged(bar: SeekBar, step: Int, fromUser: Boolean) {
-                        if (!fromUser) return
-                        s.height = Settings.MIN_HEIGHT + step * 5
-                        value.text = getString(R.string.percent, s.height)
+                        if (fromUser) s.height = Settings.MIN_HEIGHT + step * 5
                     }
                     override fun onStartTrackingTouch(bar: SeekBar) = Unit
                     override fun onStopTrackingTouch(bar: SeekBar) = Unit
                 })
-            }, LinearLayout.LayoutParams(0, WRAP_CONTENT, 1f))
-            addView(value)
+            }
+            addView(heightBar, LinearLayout.LayoutParams(0, WRAP_CONTENT, 1f))
+            addView(heightText)
         }
+    }
+
+    /** Incógnito, el portapapeles y el tamaño también se cambian desde el propio teclado. */
+    private fun showSettings() {
+        ui.readToggles()
+        val percent = brain.settings.height
+        heightText.text = getString(R.string.percent, percent)
+        // Arrastrando ya está donde el dedo; ponerla en su muesca la haría saltar.
+        if (!heightBar.isPressed) heightBar.progress = (percent - Settings.MIN_HEIGHT) / 5
     }
 
     private fun privacy(parent: LinearLayout) = with(ui) {

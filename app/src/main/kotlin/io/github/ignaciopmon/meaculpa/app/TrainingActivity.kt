@@ -1,6 +1,7 @@
 package io.github.ignaciopmon.meaculpa.app
 
 import android.app.Activity
+import android.graphics.Rect
 import android.os.Bundle
 import android.text.SpannableString
 import android.text.Spanned
@@ -10,6 +11,7 @@ import android.view.Gravity
 import android.view.View
 import android.view.ViewGroup.LayoutParams.WRAP_CONTENT
 import android.widget.LinearLayout
+import android.widget.ScrollView
 import android.widget.TextView
 import io.github.ignaciopmon.meaculpa.R
 import io.github.ignaciopmon.meaculpa.app.Ui.Companion.add
@@ -43,6 +45,7 @@ class TrainingActivity : Activity() {
     private lateinit var phrase: TextView
     private lateinit var note: TextView
     private lateinit var buttons: LinearLayout
+    private lateinit var scroll: ScrollView
 
     private lateinit var phrases: List<String>
     private var index = 0
@@ -68,12 +71,6 @@ class TrainingActivity : Activity() {
             dress(settings)
             footprints = true
             onRawTap = ::tap
-            onKeySize = { width, height ->
-                if (profile.fitTo(width, height)) {
-                    geometry = profile.geometry(letters)
-                    setGeometry(geometry!!, false)
-                }
-            }
         }
         val root = with(ui) {
             column().apply {
@@ -81,20 +78,38 @@ class TrainingActivity : Activity() {
                 phrase = text("", 27f)
                 note = text("", 15.5f, palette.muted)
                 buttons = column()
-                addView(column().apply {
-                    gravity = Gravity.CENTER_VERTICAL
-                    setPadding(dp(24), dp(16), dp(24), dp(16))
-                    add(progress)
-                    add(phrase, dp(12))
-                    add(note, dp(16))
-                    add(buttons, dp(20))
-                }, LinearLayout.LayoutParams(LinearLayout.LayoutParams.MATCH_PARENT, 0, 1f))
+                // En un móvil pequeño o con la letra grande no cabe todo a la vez.
+                scroll = ScrollView(context).apply {
+                    isFillViewport = true
+                    isVerticalScrollBarEnabled = false
+                    addView(column().apply {
+                        gravity = Gravity.CENTER_VERTICAL
+                        setPadding(dp(24), dp(16), dp(24), dp(16))
+                        add(progress)
+                        add(phrase, dp(12))
+                        add(note, dp(16))
+                        add(buttons, dp(20))
+                    })
+                }
+                addView(scroll, LinearLayout.LayoutParams(LinearLayout.LayoutParams.MATCH_PARENT, 0, 1f))
                 addView(keyboard, LinearLayout.LayoutParams(LinearLayout.LayoutParams.MATCH_PARENT, WRAP_CONTENT))
             }
         }
         setContentView(root)
         Ui.edgeToEdge(this, root, palette)
         begin()
+    }
+
+    override fun onResume() {
+        super.onResume()
+        // Al volver se repite: entretanto se puede haber escrito con teclas de otro tamaño.
+        keyboard.onKeySize = ::fit
+    }
+
+    private fun fit(width: Float, height: Float) {
+        if (!profile.fitTo(width, height)) return
+        geometry = profile.geometry(letters)
+        keyboard.setGeometry(geometry!!, false)
     }
 
     private fun begin() {
@@ -129,6 +144,7 @@ class TrainingActivity : Activity() {
             text.setSpan(BackgroundColorSpan(ui.palette.accent), position, position + 1, Spanned.SPAN_EXCLUSIVE_EXCLUSIVE)
         }
         phrase.text = text
+        phrase.post { phrase.bringPointIntoView(position) }
     }
 
     private fun tap(x: Float, y: Float) {
@@ -136,7 +152,8 @@ class TrainingActivity : Activity() {
         val wanted = phrases[index][position]
         val key = letters.keyFor(wanted) ?: return
         if (abs(key.offsetX(x)) > REACH || abs(y - key.cy) > REACH) {
-            note.text = getString(R.string.training_far, "«${key.label.ifEmpty { "␣" }}»")
+            note.text = getString(R.string.training_far, if (wanted == ' ') getString(R.string.space_name) else "«${key.label}»")
+            note.post { note.requestRectangleOnScreen(Rect(0, 0, note.width, note.height)) }
             strayed = true
             warned = true
             return
@@ -190,6 +207,8 @@ class TrainingActivity : Activity() {
         buttons.removeAllViews()
         buttons.add(ui.button(getString(R.string.training_finish), true) { finish() })
         buttons.add(ui.button(getString(R.string.training_more), false) { begin() }, ui.dp(10))
+        // Si no caben los dos botones, el teclado ya no hace falta.
+        buttons.post { if (scroll.canScrollVertically(1)) keyboard.visibility = View.GONE }
     }
 
     override fun onPause() {

@@ -146,7 +146,19 @@ class BrainTest {
         settle(brain)
         assertFalse(File(context.filesDir, "habits.json").exists())
         assertFalse(File(context.filesDir, "words.json").exists())
-        assertEquals(0, brain.personalCount)
+        assertTrue(brain.ownWords().isEmpty() && brain.untouchable.isEmpty())
+    }
+
+    @Test fun `lo quitado que se vuelve a escribir deja de estar quitado`() {
+        val brain = fresh()
+        brain.ensurePersonal()
+        brain.hideWord("teclado")
+        brain.saw("teclado", Before("el"))
+        assertEquals(setOf("teclado"), brain.hidden)
+        brain.saw("teclado", Before("el"))
+        assertEquals(emptySet<String>(), brain.hidden)
+        settle(brain)
+        assertEquals(emptySet<String>(), fresh().apply { ensurePersonal() }.hidden)
     }
 
     @Test fun `un archivo roto no impide escribir ni se pisa`() {

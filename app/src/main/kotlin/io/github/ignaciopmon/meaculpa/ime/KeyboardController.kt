@@ -68,10 +68,13 @@ class KeyboardController(
     var view: KeyboardView? = null
         set(value) {
             field = value
+            keySize = null
             value?.listener = this
             value?.onKeySize = ::fitKeys
         }
     var strip: StripView? = null
+    /** Lo que miden, en dp, las teclas de [view]. */
+    private var keySize: Pair<Float, Float>? = null
 
     init {
         brain.observe(onBrainChange)
@@ -85,6 +88,7 @@ class KeyboardController(
 
     /** Lo aprendido se mide en teclas: si cambian de tamaño, hay que pasarlo a las nuevas. */
     private fun fitKeys(widthDp: Float, heightDp: Float) {
+        keySize = widthDp to heightDp
         if (!profile.fitTo(widthDp, heightDp)) return
         lettersGeometry = geometryOf(letters)
         if (page == Page.LETTERS) show(animate = false)
@@ -98,6 +102,8 @@ class KeyboardController(
         lastStart = Start(traits, landscape, action)
         brain.ensurePersonal()
         profile = brain.profile(landscape)
+        // El entrenamiento, con sus teclas a todo lo ancho, puede haberlo pasado a otra medida.
+        keySize?.let { (width, height) -> profile.fitTo(width, height) }
         // Han pasado unos segundos o unas horas: quizá ya no se coge el móvil igual.
         profile.model.posture.fade(0.5)
         letters = Layouts.of(Page.LETTERS, settings.numberRow, settings.emojiKey)

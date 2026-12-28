@@ -120,9 +120,7 @@
     <string name="words_remove">Quitar %1$s</string>
 
     <string name="section_privacy">Lo que guarda</string>
-    <string name="privacy_text">Se queda en el móvil. De tus toques guardo medias y recuentos por tecla. De tus palabras, cuáles usas, cuál sueles poner detrás de cuál y qué corriges, sin fechas ni dónde las escribiste (%1$d no están en el diccionario). Lo que copias, una hora, salvo que lo fijes. En contraseñas y en modo incógnito no apunto nada.
-
-Internet solo se usa para bajar los idiomas del traductor cuando los pides. Al dictar escucha el reconocimiento de voz de tu móvil, que según el modelo puede enviar el audio a su fabricante.</string>
+    <string name="privacy_text">Se queda en el móvil. De tus toques guardo medias y recuentos por tecla. De tus palabras, cuáles usas, cuál sueles poner detrás de cuál y qué corriges, sin fechas ni dónde las escribiste (%1$d no están en el diccionario). También los emojis recientes y lo que copias, que se borra en una hora salvo que lo fijes. En contraseñas y en modo incógnito no apunto nada.\n\nInternet solo se usa para bajar los idiomas del traductor cuando los pides. Al dictar escucha el reconocimiento de voz de tu móvil, que según el modelo puede enviar el audio a su fabricante.</string>
     <string name="forget_touch">Olvidar mis pulgares</string>
     <string name="forget_words">Olvidar mis palabras</string>
     <string name="forget_touch_ask">Las teclas volverán a su forma de fábrica y se perderá lo aprendido.</string>
@@ -132,7 +130,7 @@ Internet solo se usa para bajar los idiomas del traductor cuando los pides. Al d
 
     <string name="training_intro">Escribe a tu ritmo, como siempre. No corrijas: aquí si fallas es culpa mía.</string>
     <string name="training_progress">Frase %1$d de %2$d</string>
-    <string name="training_far">Demasiado lejos de %1$s. Prueba otra vez.</string>
+    <string name="training_far">Demasiado lejos: tocaba %1$s. Prueba otra vez.</string>
     <string name="training_perfect">Ni un fallo.</string>
     <plurals name="training_missed">
         <item quantity="one">1 toque se me habría escapado. Ya lo tengo en cuenta.</item>
