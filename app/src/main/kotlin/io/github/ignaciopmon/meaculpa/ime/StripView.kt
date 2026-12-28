@@ -227,7 +227,8 @@ class StripView(context: Context, palette: Palette) : View(context) {
         release()
     }
 
-    private companion object {
+    companion object {
+        /** Medidas en dp, que también usan los paneles que la tapan. */
         const val HEIGHT = 47f
         const val CENTER = 23.3f
     }

@@ -35,7 +35,8 @@ class MeaCulpaService : InputMethodService(), KeyboardController.Host, StripView
     private val panels = HashMap<Place, Panel>()
     private var translation: TranslateBar? = null
     private var emojiSearch: EmojiSearchBar? = null
-    private lateinit var editing: Editing
+    override lateinit var editing: Editing
+        private set
     private lateinit var dictation: Dictation
     private lateinit var clips: ClipStore
     private lateinit var chip: ClipChip
@@ -59,7 +60,7 @@ class MeaCulpaService : InputMethodService(), KeyboardController.Host, StripView
         brain = Brain.get(this)
         target = EditorTarget({ currentInputConnection }, ::sendDownUpKeyEvents)
         controller = KeyboardController(this, brain, target, this)
-        editing = Editing { currentInputConnection }
+        editing = Editing({ currentInputConnection }, { target.hasSelection() })
         dictation = Dictation(this, this, object : Dictation.Listener {
             override fun onListening(on: Boolean) {
                 deck?.strip?.listening = on
@@ -181,13 +182,15 @@ class MeaCulpaService : InputMethodService(), KeyboardController.Host, StripView
         val strip = deck?.strip ?: return
         strip.vibrate = settings.vibrate
         strip.shortcuts = settings.shortcuts.take(Settings.STRIP_SIZE)
-        strip.active = setOfNotNull(
-            Shortcut.TRANSLATE.takeIf { translation != null },
-            Shortcut.INCOGNITO.takeIf { settings.incognito },
-            Shortcut.ONE_HANDED.takeIf { settings.hand != Hand.BOTH && !settings.floating },
-            Shortcut.FLOATING.takeIf { settings.floating },
-        )
+        strip.active = active
     }
+
+    override val active get() = setOfNotNull(
+        Shortcut.TRANSLATE.takeIf { translation != null },
+        Shortcut.INCOGNITO.takeIf { settings.incognito },
+        Shortcut.ONE_HANDED.takeIf { settings.hand != Hand.BOTH && !settings.floating },
+        Shortcut.FLOATING.takeIf { settings.floating },
+    )
 
     @Suppress("DEPRECATION")
     private fun paintNavigationBar(palette: Palette) {
@@ -266,6 +269,7 @@ class MeaCulpaService : InputMethodService(), KeyboardController.Host, StripView
         super.onUpdateSelection(oldStart, oldEnd, start, end, composingStart, composingEnd)
         // Con el teclado escondido también hay que saber por dónde va el cursor.
         val foreign = target.observe(oldStart, oldEnd, start, end)
+        (deck?.panel as? EditPanel)?.refresh()
         if (!foreign || !isInputViewShown) return
         dictation.leave()
         endEmojiSearch()
@@ -339,7 +343,14 @@ class MeaCulpaService : InputMethodService(), KeyboardController.Host, StripView
         }
     }
 
-    override fun edit(action: Edit) = editing.perform(action)
+    override fun edit(action: Edit) {
+        if (action != Edit.SELECT) {
+            // La palabra a medias se da por escrita: si siguiera en curso, lo pegado se mezclaría con ella.
+            deck?.keys?.flush()
+            translation?.restart() ?: controller.settle(target.position)
+        }
+        editing.perform(action)
+    }
     override fun insert(text: String) = controller.insert(text)
     override fun backspace(repeating: Boolean) = controller.onBackspace(repeating)
     override fun say(text: String) { deck?.strip?.say(text) }
