@@ -268,7 +268,8 @@ class Editing(
             Edit.SELECT_ALL -> ic.performContextMenuAction(android.R.id.selectAll)
             Edit.COPY, Edit.CUT -> {
                 // Sin nada seleccionado, algunos campos copian un texto vacío y se pierde lo que hubiera.
-                if (!ic.getSelectedText(0).isNullOrEmpty()) {
+                // Con null puede que haya algo tan grande que no cabe en la respuesta.
+                if (ic.getSelectedText(0)?.isNotEmpty() ?: selected) {
                     ic.performContextMenuAction(if (action == Edit.COPY) android.R.id.copy else android.R.id.cut)
                 }
                 selecting = false

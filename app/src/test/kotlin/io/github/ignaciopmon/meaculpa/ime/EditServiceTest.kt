@@ -11,6 +11,7 @@ import android.view.ViewGroup
 import android.view.inputmethod.BaseInputConnection
 import android.view.inputmethod.EditorInfo
 import android.view.inputmethod.InputConnection
+import android.view.inputmethod.InputConnectionWrapper
 import android.widget.EditText
 import android.widget.FrameLayout
 import io.github.ignaciopmon.meaculpa.core.Key
@@ -41,6 +42,7 @@ class EditServiceTest {
     private lateinit var deck: KeyboardDeck
     private lateinit var clipboard: ClipboardManager
     private var known = listOf(0, 0)
+    private var deaf = false
 
     private fun pass(ms: Long) = shadowOf(Looper.getMainLooper()).idleFor(Duration.ofMillis(ms))
 
@@ -64,7 +66,9 @@ class EditServiceTest {
         while (brain.sources.isEmpty() && System.currentTimeMillis() < deadline) { Thread.sleep(20); pass(1) }
         brain.forget()
         val info = EditorInfo()
-        val connection = field.onCreateInputConnection(info)
+        val connection = object : InputConnectionWrapper(field.onCreateInputConnection(info), false) {
+            override fun getSelectedText(flags: Int) = if (deaf) null else super.getSelectedText(flags)
+        }
         ReflectionHelpers.callInstanceMethod<Void>(
             InputMethodService::class.java, service, "doStartInput",
             ClassParameter.from(InputConnection::class.java, connection), ClassParameter.from(EditorInfo::class.java, info),
@@ -181,6 +185,21 @@ class EditServiceTest {
         service.backspace(false); report()
         assertEquals("", text)
         assertEquals("Seleccionar todo", label(cut))
+    }
+
+    @Test fun `copiar algo tan grande que no cabe en un mensaje`() {
+        // La app contesta, pero la respuesta no llega y Android da null.
+        deaf = true
+        type("uno dos")
+        clipboard.setPrimaryClip(ClipData.newPlainText(null, "antes"))
+        edit(Edit.COPY)
+        assertEquals("sin nada seleccionado no se toca", "antes", clipboard.primaryClip!!.getItemAt(0).text.toString())
+        edit(Edit.SELECT_ALL)
+        edit(Edit.COPY)
+        assertEquals("uno dos", clipboard.primaryClip!!.getItemAt(0).text.toString().lowercase())
+        edit(Edit.SELECT_ALL)
+        edit(Edit.CUT)
+        assertEquals("", text)
     }
 
     @Test fun `con el traductor abierto, borrar en el panel borra en la app`() {
