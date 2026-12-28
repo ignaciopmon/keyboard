@@ -1,6 +1,16 @@
 <?xml version="1.0" encoding="utf-8"?>
-<!-- A propósito, sin ningún permiso: ni siquiera Internet. Lo que escribes no puede salir del móvil. -->
+<!-- A propósito, sin permiso de Internet: lo que escribes no puede salir del móvil. -->
 <manifest xmlns:android="http://schemas.android.com/apk/res/android">
+
+    <!-- Solo para dictar; se pide al tocar el micrófono. -->
+    <uses-permission android:name="android.permission.RECORD_AUDIO" />
+    <uses-feature android:name="android.hardware.microphone" android:required="false" />
+
+    <!-- Desde Android 11 hay que decir a quién se busca: el reconocimiento de voz y, a falta de él, un teclado que lo tenga. -->
+    <queries>
+        <intent><action android:name="android.speech.RecognitionService" /></intent>
+        <intent><action android:name="android.view.InputMethod" /></intent>
+    </queries>
 
     <application
         android:allowBackup="false"
@@ -25,6 +35,13 @@
             android:exported="false"
             android:screenOrientation="portrait"
             android:windowSoftInputMode="stateAlwaysHidden" />
+
+        <activity
+            android:name=".app.MicActivity"
+            android:excludeFromRecents="true"
+            android:exported="false"
+            android:taskAffinity=""
+            android:theme="@android:style/Theme.Translucent.NoTitleBar" />
 
         <service
             android:name=".ime.MeaCulpaService"

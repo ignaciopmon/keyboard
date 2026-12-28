@@ -17,6 +17,7 @@ import android.view.WindowInsets
 import android.view.WindowInsetsController
 import android.view.inputmethod.EditorInfo
 import android.view.inputmethod.InputMethodManager
+import android.view.inputmethod.InputMethodSubtype
 import android.widget.FrameLayout
 import io.github.ignaciopmon.meaculpa.R
 import io.github.ignaciopmon.meaculpa.app.MainActivity
@@ -30,6 +31,7 @@ class MeaCulpaService : InputMethodService(), KeyboardController.Host, StripView
     private var deck: KeyboardDeck? = null
     private val panels = HashMap<Place, Panel>()
     private var translation: TranslateBar? = null
+    private var emojiSearch: EmojiSearchBar? = null
     private lateinit var editing: Editing
     private lateinit var dictation: Dictation
     private var painted: Palette? = null
@@ -37,8 +39,8 @@ class MeaCulpaService : InputMethodService(), KeyboardController.Host, StripView
 
     /** Los ajustes se prueban en la misma pantalla en la que se cambian: se aplican al momento. */
     private val onSetting = SharedPreferences.OnSharedPreferenceChangeListener { _, name ->
-        if (name != Settings.EMOJI && isInputViewShown) {
-            if (painted != palette()) restyle() else if (translation == null) controller.settingsChanged(target.position)
+        if (name !in Settings.EMOJI_KEYS && isInputViewShown) {
+            if (painted != palette()) restyle() else if (translation == null && emojiSearch == null) controller.settingsChanged(target.position)
             dressStrip()
         }
     }
@@ -51,8 +53,14 @@ class MeaCulpaService : InputMethodService(), KeyboardController.Host, StripView
         controller = KeyboardController(this, brain, target, this)
         editing = Editing { currentInputConnection }
         dictation = Dictation(this, this, object : Dictation.Listener {
-            override fun onListening(on: Boolean) { deck?.strip?.listening = on }
+            override fun onListening(on: Boolean) {
+                deck?.strip?.listening = on
+                // Al parar se retira ya el «Habla ahora».
+                if (!on) deck?.strip?.say("", 0)
+            }
             override fun onHeard(text: String, done: Boolean) = controller.dictate(text, done)
+            override fun onVoiceKeyboard(id: String, subtype: InputMethodSubtype) =
+                if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.P) switchInputMethod(id, subtype) else switchInputMethod(id)
         })
         brain.settings.prefs.registerOnSharedPreferenceChangeListener(onSetting)
     }
@@ -97,11 +105,14 @@ class MeaCulpaService : InputMethodService(), KeyboardController.Host, StripView
         val palette = palette()
         painted = palette
         dictation.stop()
+        endEmojiSearch()
         endTranslation()
         panels.clear()
         val deck = KeyboardDeck(this, palette)
         this.deck = deck
         deck.strip.listener = this
+        // Tocar una tecla deja de escuchar, con lo oído ya escrito delante de lo que se teclee.
+        deck.keys.setOnTouchListener { _, _ -> dictation.stop(); false }
         controller.view = deck.keys
         controller.strip = deck.strip
         dressStrip()
@@ -168,6 +179,7 @@ class MeaCulpaService : InputMethodService(), KeyboardController.Host, StripView
         dressStrip()
         val landscape = resources.configuration.orientation == Configuration.ORIENTATION_LANDSCAPE
         controller.start(traits(info), target.position, landscape, firstPage(info), EditorTarget.action(info))
+        dictation.resume()
     }
 
     override fun onFinishInputView(finishingInput: Boolean) {
@@ -206,6 +218,8 @@ class MeaCulpaService : InputMethodService(), KeyboardController.Host, StripView
         // Con el teclado escondido también hay que saber por dónde va el cursor.
         val foreign = target.observe(oldStart, oldEnd, start, end)
         if (!foreign || !isInputViewShown) return
+        dictation.leave()
+        endEmojiSearch()
         translation?.restart() ?: controller.cursorMoved(start, start != end)
     }
 
@@ -222,6 +236,7 @@ class MeaCulpaService : InputMethodService(), KeyboardController.Host, StripView
     override fun show(place: Place) {
         val deck = deck ?: return
         dictation.stop()
+        endEmojiSearch()
         deck.panel = if (place == Place.KEYS) null else panels.getOrPut(place) { create(place) }
     }
 
@@ -230,7 +245,7 @@ class MeaCulpaService : InputMethodService(), KeyboardController.Host, StripView
         Place.SHORTCUTS -> ShortcutsPanel(this, this)
         Place.CLIPBOARD -> ClipboardPanel(this, this)
         Place.EDITING -> EditPanel(this, this)
-        Place.EMOJI -> EmojiPanel(this, this)
+        Place.EMOJI -> EmojiPanel(this, this, ::startEmojiSearch)
     }
 
     override fun run(shortcut: Shortcut) {
@@ -309,11 +324,36 @@ class MeaCulpaService : InputMethodService(), KeyboardController.Host, StripView
         dressStrip()
     }
 
+    /** Las teclas vuelven y escriben en el buscador; lo que se elige va a la app. */
+    private fun startEmojiSearch() {
+        show(Place.KEYS)
+        val bar = EmojiSearchBar(this, this, object : EmojiSearchBar.Listener {
+            override fun onFound(emoji: String) = (translation?.field ?: target).commit(emoji)
+            override fun onClearSearch() { emojiSearch?.let { controller.redirect(it.field) } }
+            override fun onCloseSearch() = show(Place.EMOJI)
+        })
+        emojiSearch = bar
+        deck?.bar = bar
+        controller.redirect(bar.field)
+        deck?.keys?.enterAction = EnterAction.SEARCH
+    }
+
+    private fun endEmojiSearch() {
+        if (emojiSearch == null) return
+        emojiSearch = null
+        deck?.bar = translation
+        controller.redirect(translation?.field, target.position)
+    }
+
     // --- La tira y las teclas ---------------------------------------------------------------------
 
     override fun onStripTouched() = deck?.keys?.flush() ?: Unit
     override fun onMenu() = show(if (deck?.panel == null) Place.SHORTCUTS else Place.KEYS)
-    override fun onMic() = dictation.toggle()
+    override fun onMic() {
+        // Con una palabra a medias, la tira enseñaría sus sugerencias en vez de «Habla ahora».
+        controller.dictate("", false)
+        dictation.toggle()
+    }
     override fun onShortcut(shortcut: Shortcut) = run(shortcut)
     override fun onPick(word: String) = controller.pick(word)
     override fun onHoldWord(word: String) = Unit
@@ -327,7 +367,7 @@ class MeaCulpaService : InputMethodService(), KeyboardController.Host, StripView
     override fun switchKeyboard() = getSystemService(InputMethodManager::class.java).showInputMethodPicker()
 
     override fun moveCursor(by: Int) {
-        translation?.let { it.field.moveCursor(by); return }
+        (emojiSearch?.field ?: translation?.field)?.let { if (it.moveCursor(by)) controller.cursorMoved(it.cursor, false); return }
         if (target.moveCursor(by)) controller.cursorMoved(target.position, false)
     }
 

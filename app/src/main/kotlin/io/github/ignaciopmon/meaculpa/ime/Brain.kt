@@ -190,7 +190,7 @@ class Brain private constructor(private val context: Context) {
         personalWords.clear()
         rejected.clear()
         personal = null
-        settings.prefs.edit().remove(Settings.EMOJI).apply()
+        settings.prefs.edit().apply { Settings.EMOJI_KEYS.forEach(::remove) }.apply()
         publishSources()
         worker.execute { personalFile.delete() }
     }

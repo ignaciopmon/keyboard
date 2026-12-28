@@ -11,6 +11,9 @@ class LocalField(private val changed: (LocalField) -> Unit = {}) : TextTarget {
     private var composeEnd = -1
     private var depth = 0
 
+    /** Mayúscula sola al empezar y después de punto. */
+    var capitals = true
+
     /** Qué hacer con Intro; devuelve true si ha escrito un salto de línea. */
     var onEnter: () -> Boolean = { false }
 
@@ -54,8 +57,8 @@ class LocalField(private val changed: (LocalField) -> Unit = {}) : TextTarget {
     override fun textAfter(length: Int) = text.substring(cursor).take(length)
     override fun hasSelection() = false
 
-    /** Mayúscula al empezar y después de punto. */
     override fun wantsCapital(): Boolean {
+        if (!capitals) return false
         val before = text.substring(0, cursor)
         val last = before.trimEnd()
         return last.isEmpty() || (last.length < before.length && last.last() in ".!?…")

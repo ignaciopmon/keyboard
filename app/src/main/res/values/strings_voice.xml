@@ -1,0 +1,56 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <!-- Dictado -->
+    <string name="voice_speak">Habla ahora</string>
+    <string name="voice_listening">Escuchando…</string>
+    <string name="voice_password">No escucho en campos de contraseña</string>
+    <string name="voice_denied">Sin permiso de micrófono no puedo escucharte</string>
+    <string name="voice_blocked">Sin permiso: toca otra vez para ir a Ajustes</string>
+    <string name="voice_locked">Desbloquea antes el móvil</string>
+    <string name="voice_none">Este móvil no tiene reconocimiento de voz</string>
+    <string name="voice_network">Sin conexión no puedo escucharte</string>
+    <string name="voice_audio">No consigo usar el micrófono</string>
+    <string name="voice_server">El reconocimiento de voz ha fallado</string>
+    <string name="voice_busy">El reconocimiento de voz está ocupado</string>
+    <string name="voice_recognizer_permission">El servicio de voz no puede usar el micrófono</string>
+    <string name="voice_too_many">Demasiados intentos: espera un momento</string>
+    <string name="voice_language">El reconocimiento de voz no tiene este idioma</string>
+
+    <!-- Emojis -->
+    <string name="voice_search_short">Buscar</string>
+    <string name="voice_search_emoji">Buscar emojis</string>
+    <string name="voice_clear">Borrar búsqueda</string>
+    <string name="voice_nothing_found">Ningún emoji con ese nombre</string>
+    <string name="voice_back">Volver al teclado</string>
+    <string name="voice_back_emoji">Volver a los emojis</string>
+    <string name="voice_letters">Letras</string>
+    <string name="voice_erase">Borrar</string>
+    <string name="voice_kaomojis">Emoticonos</string>
+    <string name="voice_recents">Recientes</string>
+    <!-- En el orden de assets/emoji.txt. -->
+    <string-array name="voice_emoji_groups">
+        <item>Caras y emociones</item>
+        <item>Personas</item>
+        <item>Animales y naturaleza</item>
+        <item>Comida y bebida</item>
+        <item>Viajes y lugares</item>
+        <item>Actividades y fiestas</item>
+        <item>Objetos</item>
+        <item>Símbolos</item>
+        <item>Banderas</item>
+    </string-array>
+    <!-- En el orden de assets/kaomoji.txt. -->
+    <string-array name="voice_kaomoji_groups">
+        <item>Clásicos</item>
+        <item>Sonrisas</item>
+        <item>Amor</item>
+        <item>Abrazos</item>
+        <item>Fuerza</item>
+        <item>Tristeza</item>
+        <item>Enfado</item>
+        <item>Sorpresa</item>
+        <item>Dudas</item>
+        <item>Animales</item>
+        <item>Fiesta</item>
+    </string-array>
+</resources>
