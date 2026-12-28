@@ -77,7 +77,6 @@ class TranslateBar(context: Context, private val desk: Desk, private val interpr
         gravity = Gravity.CENTER
         setSingleLine()
         ellipsize = TextUtils.TruncateAt.END
-        setPadding(dp(15.5f), 0, dp(15.5f), 0)
         background = RippleDrawable(ColorStateList.valueOf(alpha(palette.text, 0.16f)), ui.rounded(palette.key, 17), ui.rounded(-1, 17))
         setOnClickListener { tap(this); run() }
     }
@@ -116,17 +115,36 @@ class TranslateBar(context: Context, private val desk: Desk, private val interpr
         fun exactly(size: Int) = MeasureSpec.makeMeasureSpec(size, MeasureSpec.EXACTLY)
         back.measure(exactly(single), exactly(single))
         swap.measure(exactly(single), exactly(single))
-        val room = (if (inline) dp(330f) else width) - 2 * dp(46f) - dp(GAP)
-        val widest = MeasureSpec.makeMeasureSpec(max(0, room / 2), MeasureSpec.AT_MOST)
-        from.measure(widest, exactly(single))
-        to.measure(widest, exactly(single))
+        measureNames(width, inline, exactly(single))
         phrase.measure(exactly(width - dp(6.4f) - if (inline) phraseLeft() else dp(6.4f)), MeasureSpec.makeMeasureSpec(0, MeasureSpec.UNSPECIFIED))
         note.measure(exactly(width), MeasureSpec.makeMeasureSpec(0, MeasureSpec.UNSPECIFIED))
         val rows = if (inline) dp(6.5f) + phrase.measuredHeight else dp(FIELD_TOP) + phrase.measuredHeight
         setMeasuredDimension(width, rows + dp(3.4f) + if (note.visibility == GONE) 0 else note.measuredHeight)
     }
 
-    private fun phraseLeft() = dp(46f) + from.measuredWidth + dp(GAP) + to.measuredWidth + dp(10f)
+    private var gap = 0
+
+    /** A una mano o flotando, antes de cortar el nombre de un idioma se gasta el aire que tiene alrededor. */
+    private fun measureNames(width: Int, inline: Boolean, high: Int) {
+        val pills = listOf(from, to)
+        val names = pills.sumOf { it.paint.measureText(it.text.toString()).toInt() + 1 }
+        var room = (if (inline) dp(330f) else width) - 2 * dp(46f)
+        val tight = !inline && names + 4 * dp(15.5f) + dp(GAP) > room
+        if (tight) room = width - dp(46f) - dp(6.4f)
+        gap = dp(if (tight) 36f else GAP)
+        room = max(0, room - gap)
+        val pad = dp(if (tight) 8f else 15.5f)
+        for (pill in pills) {
+            pill.setPadding(pad, 0, pad, 0)
+            pill.measure(MeasureSpec.makeMeasureSpec(room, MeasureSpec.AT_MOST), high)
+        }
+        // Si aun así no caben, el corto le cede al largo lo que le sobra.
+        val (a, b) = pills.map { it.measuredWidth }
+        from.measure(MeasureSpec.makeMeasureSpec(max(room / 2, room - b), MeasureSpec.AT_MOST), high)
+        to.measure(MeasureSpec.makeMeasureSpec(max(room / 2, room - a), MeasureSpec.AT_MOST), high)
+    }
+
+    private fun phraseLeft() = dp(46f) + from.measuredWidth + gap + to.measuredWidth + dp(10f)
 
     override fun onLayout(changed: Boolean, l: Int, t: Int, r: Int, b: Int) {
         val width = r - l
@@ -135,11 +153,11 @@ class TranslateBar(context: Context, private val desk: Desk, private val interpr
         fun put(view: View, x: Int, y: Int) = view.layout(x, y, x + view.measuredWidth, y + view.measuredHeight)
         val top = center - single / 2
         put(back, dp(22.8f) - single / 2, top)
-        val group = from.measuredWidth + dp(GAP) + to.measuredWidth
+        val group = from.measuredWidth + gap + to.measuredWidth
         val x = if (inline) dp(46f) else max(dp(46f), (width - group) / 2)
         put(from, x, top)
-        put(swap, x + from.measuredWidth + (dp(GAP) - single) / 2, top)
-        put(to, x + from.measuredWidth + dp(GAP), top)
+        put(swap, x + from.measuredWidth + (gap - single) / 2, top)
+        put(to, x + from.measuredWidth + gap, top)
         if (inline) put(phrase, phraseLeft(), top) else put(phrase, dp(6.4f), dp(FIELD_TOP))
         put(note, 0, phrase.bottom + dp(3.4f))
     }
@@ -229,7 +247,7 @@ private class PhraseView(context: Context, private val desk: Desk, private val i
         if (empty) {
             val baseline = top(layout) + layout.getLineBaseline(0).toFloat()
             paint.color = alpha(palette.text, 0.62f)
-            canvas.drawText(hint, padding, baseline, paint)
+            canvas.drawText(TextUtils.ellipsize(hint, paint, width - 2 * padding, TextUtils.TruncateAt.END).toString(), padding, baseline, paint)
             paint.color = palette.text
             val credit = context.getString(R.string.translate_credit_short)
             val size = 11f * density
@@ -335,11 +353,9 @@ private class PhraseView(context: Context, private val desk: Desk, private val i
 
 /** El aviso de que falta un idioma, cómo va su descarga o qué ha fallado. */
 @SuppressLint("ViewConstructor")
-private class NoteView(private val ui: Ui, private val desk: Desk, private val interpreter: Interpreter) : LinearLayout(ui.context) {
-    private val text = ui.text("", 13.5f, desk.palette.text).apply {
-        maxLines = 2
-        ellipsize = TextUtils.TruncateAt.END
-    }
+private class NoteView(private val ui: Ui, private val desk: Desk, private val interpreter: Interpreter) : ViewGroup(ui.context) {
+    /** Sin tope de líneas: lo que se cortaría es cuánto se va a gastar. */
+    private val text = ui.text("", 13.5f, desk.palette.text)
     private val second = button(false)
     private val main = button(true)
     private val track = Paint(Paint.ANTI_ALIAS_FLAG).apply { strokeWidth = ui.dp(3).toFloat(); strokeCap = Paint.Cap.ROUND }
@@ -348,17 +364,47 @@ private class NoteView(private val ui: Ui, private val desk: Desk, private val i
     private val poll = Runnable { refresh() }
 
     init {
-        gravity = Gravity.CENTER_VERTICAL
-        minimumHeight = ui.dp(48)
         setPadding(ui.dp(22), ui.dp(5), ui.dp(6.4f), ui.dp(7))
         setWillNotDraw(false)
-        addView(text, LayoutParams(0, LayoutParams.WRAP_CONTENT, 1f))
-        for (view in listOf(second, main)) addView(view, LayoutParams(LayoutParams.WRAP_CONTENT, ui.dp(34)).apply { leftMargin = ui.dp(6) })
+        for (view in listOf(text, second, main)) addView(view)
+    }
+
+    /** Los botones no dejan sitio para el texto, así que van debajo. */
+    private var below = false
+
+    override fun onMeasure(widthSpec: Int, heightSpec: Int) {
+        val width = MeasureSpec.getSize(widthSpec)
+        val room = width - paddingLeft - paddingRight
+        val free = MeasureSpec.makeMeasureSpec(0, MeasureSpec.UNSPECIFIED)
+        var left = room
+        for (button in listOf(main, second)) if (button.visibility != GONE) {
+            button.measure(MeasureSpec.makeMeasureSpec(max(0, left), MeasureSpec.AT_MOST), MeasureSpec.makeMeasureSpec(ui.dp(34), MeasureSpec.EXACTLY))
+            left -= button.measuredWidth + ui.dp(6)
+        }
+        text.measure(MeasureSpec.makeMeasureSpec(max(0, left), MeasureSpec.EXACTLY), free)
+        // Por la altura: al repetir una medida Android la recuerda, pero las líneas del texto son las de la última.
+        below = left < room && text.measuredHeight > (LINES + 0.5f) * text.lineHeight
+        if (below) text.measure(MeasureSpec.makeMeasureSpec(room, MeasureSpec.EXACTLY), free)
+        val content = if (below) text.measuredHeight + ui.dp(40) else text.measuredHeight
+        setMeasuredDimension(width, max(ui.dp(48), content + paddingTop + paddingBottom))
+    }
+
+    override fun onLayout(changed: Boolean, l: Int, t: Int, r: Int, b: Int) {
+        val inside = b - t - paddingTop - paddingBottom
+        val high = if (below) paddingTop else paddingTop + (inside - text.measuredHeight) / 2
+        text.layout(paddingLeft, high, paddingLeft + text.measuredWidth, high + text.measuredHeight)
+        val top = if (below) b - t - paddingBottom - ui.dp(34) else paddingTop + (inside - ui.dp(34)) / 2
+        var right = r - l - paddingRight
+        for (button in listOf(main, second)) if (button.visibility != GONE) {
+            button.layout(right - button.measuredWidth, top, right, top + ui.dp(34))
+            right -= button.measuredWidth + ui.dp(6)
+        }
     }
 
     private fun button(primary: Boolean) = ui.text("", 13.5f, medium = true).apply {
         gravity = Gravity.CENTER
         setSingleLine()
+        ellipsize = TextUtils.TruncateAt.END
         setPadding(ui.dp(14), 0, ui.dp(14), 0)
         val ink = if (primary) desk.palette.onAccent else desk.palette.text
         setTextColor(ink)
@@ -443,7 +489,11 @@ private class NoteView(private val ui: Ui, private val desk: Desk, private val i
     override fun onAttachedToWindow() { super.onAttachedToWindow(); refresh() }
     override fun onDetachedFromWindow() { super.onDetachedFromWindow(); removeCallbacks(poll) }
 
-    private companion object { const val POLL = 700L }
+    private companion object {
+        const val POLL = 700L
+        /** Con más, al lado de los botones quedaría una columna de palabras partidas. */
+        const val LINES = 3
+    }
 }
 
 /** Los idiomas: arriba los últimos usados y debajo, todos. */

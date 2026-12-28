@@ -122,6 +122,11 @@ class MlKitTranslator(private val context: Context) : Translator {
     override fun download(models: Set<String>, onlyWifi: Boolean, then: (Trouble?) -> Unit) {
         val joining = isDownloading(models)
         trouble(models)?.takeIf { !joining && !(onlyWifi && it == Trouble.NETWORK) }?.let { return then(it) }
+        // Parada de antes de reiniciar el móvil, puede ser que espere al wifi, y ML Kit se quedaría con ella.
+        if (!joining && !onlyWifi && progress() == null) cancel(models)
+        // ML Kit sigue por el servidor siguiente al último que probó, aunque fuera antes de reiniciar.
+        // Si ya había pasado por los dos, no volvería a bajar nada nunca.
+        if (downloading.isEmpty()) context.getSharedPreferences(ATTEMPTS, Context.MODE_PRIVATE).edit().clear().apply()
         downloading += models
         val conditions = DownloadConditions.Builder().apply { if (onlyWifi) requireWifi() }.build()
         safely({ Tasks.whenAll(models.map { manager.download(model(it), conditions) }).continueWith { it.isSuccessful } }) { done ->
@@ -199,5 +204,7 @@ class MlKitTranslator(private val context: Context) : Translator {
 
     private companion object {
         const val TYPICAL_SIZE = 36_000_000L
+        /** Donde ML Kit 17.0.3 apunta el último servidor probado de cada idioma. */
+        const val ATTEMPTS = "com.google.mlkit.translate.download_manager"
     }
 }

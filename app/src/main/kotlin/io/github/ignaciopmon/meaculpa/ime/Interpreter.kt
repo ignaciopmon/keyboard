@@ -191,7 +191,7 @@ class Interpreter(
         val tail = text.drop(head.length + core.length)
         val target = to
         if (core.none { it.isLetterOrDigit() }) return then(text.trim())
-        translator.translate(core, from, target) { then(it?.let { (head + polish(core, it, target) + tail).trim() }) }
+        translator.translate(core, from, target) { then(it?.let { (head + polish(core, it, target).ifEmpty { core } + tail).trim() }) }
     }
 
     // --- Lo que hacen los demás -----------------------------------------------------------------------
@@ -232,8 +232,8 @@ class Interpreter(
      */
     fun reattach() {
         if (shown.isEmpty()) return
-        if (app.textBefore(shown.length) != shown) return forget()
-        app.recompose(shown.length)
+        // Si no se puede volver a marcar como provisional, lo siguiente saldría detrás, repetido.
+        if (app.textBefore(shown.length) != shown || !app.recompose(shown.length)) forget()
     }
 
     // --- Idiomas --------------------------------------------------------------------------------------
@@ -274,7 +274,7 @@ class Interpreter(
             when {
                 models == null -> state = State.Failed(Trouble.OTHER, emptySet())
                 models.isEmpty() -> state = State.Ready
-                translator.isDownloading(models) -> return@missing fetch(models, false)
+                translator.isDownloading(models) -> return@missing fetch(models, models.any { it in patient })
                 else -> state = State.Missing(models)
             }
             if (state == State.Ready) pump() else if (closing) end()
@@ -297,6 +297,7 @@ class Interpreter(
     private fun fetch(models: Set<String>, onlyWifi: Boolean) {
         val waiting = State.Downloading(models, onlyWifi)
         state = waiting
+        if (onlyWifi) patient += models else patient -= models
         listener?.onChange()
         translator.download(models, onlyWifi) { trouble ->
             if (state !== waiting || closed) return@download
@@ -359,7 +360,8 @@ class Interpreter(
         epoch++
         main.removeCallbacks(giveUp)
         if (!write) return translator.rest()
-        val draft = listOf(field.text).filter { it.isNotBlank() && (outbox.isNotEmpty() || it != shownFor) }
+        // Un espacio de más al final no cambia la traducción.
+        val draft = listOf(field.text).filter { it.isNotBlank() && (outbox.isNotEmpty() || it.trim() != shownFor.trim()) }
         val pending = outbox + draft
         val coming = state == State.Ready && pending.isNotEmpty()
         var written = if (coming || pending.isEmpty()) shown else ""
@@ -375,7 +377,8 @@ class Interpreter(
     private fun replaceLater(written: String, phrases: List<String>, done: List<String?>, here: Any?) {
         if (done.size < phrases.size) return translate(phrases[done.size]) { replaceLater(written, phrases, done + it, here) }
         translator.rest()
-        if (done.all { it == null } || place() != here || app.textBefore(written.length) != written || !app.recompose(written.length)) return
+        // Sin ninguna traducción vuelve lo tecleado: lo que se ve puede ser solo el adelanto de un trozo.
+        if (place() != here || app.textBefore(written.length) != written || !app.recompose(written.length)) return
         app.commit(written.takeWhile { it == ' ' } + phrases.mapIndexed { i, raw -> done[i] ?: raw.trim() }.joinToString(" "))
         onLate()
     }
@@ -384,6 +387,8 @@ class Interpreter(
         private const val RECENT = 3
         /** Lo que se espera a la última traducción antes de cerrar de todos modos. */
         private const val PATIENCE = 2_500L
+        /** Idiomas que se pidió bajar solo con wifi: al volver a abrir el traductor siguen esperándolo. */
+        private val patient = HashSet<String>()
 
         /** Texto normal: ni contraseñas ni números, fechas o teléfonos. */
         fun allows(info: EditorInfo) = !EditorTarget.isPassword(info) &&

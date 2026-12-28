@@ -34,50 +34,40 @@ import org.robolectric.RobolectricTestRunner
 import org.robolectric.Shadows.shadowOf
 import org.robolectric.annotation.Config
 import org.robolectric.annotation.GraphicsMode
-import org.robolectric.annotation.Implementation
-import org.robolectric.annotation.Implements
-import org.robolectric.shadows.ShadowContextWrapper
 import org.robolectric.shadows.ShadowSpeechRecognizer
+import org.robolectric.util.ReflectionHelpers
+import org.robolectric.util.ReflectionHelpers.ClassParameter
 import java.io.File
 import java.time.Duration
-
-/** Lo que Android le da al teclado: el campo de la app y saber si está a la vista. */
-@Implements(InputMethodService::class)
-open class ShadowKeyboardService : ShadowContextWrapper() {
-    @Implementation fun getCurrentInputConnection(): InputConnection? = connection
-    @Implementation fun getCurrentInputEditorInfo(): EditorInfo? = info
-    @Implementation fun isInputViewShown() = info != null
-
-    companion object {
-        var connection: InputConnection? = null
-        var info: EditorInfo? = null
-    }
-}
 
 /** El dictado y el buscador de emojis dentro del servicio de verdad, contra un campo con las reglas de Android. */
 @RunWith(RobolectricTestRunner::class)
 @GraphicsMode(GraphicsMode.Mode.NATIVE)
-@Config(sdk = [35], qualifiers = "es-rES-w411dp-h891dp-port-420dpi", shadows = [ShadowKeyboardService::class])
+@Config(sdk = [35], qualifiers = "es-rES-w411dp-h891dp-port-420dpi")
 class VoiceServiceTest {
     private lateinit var service: MeaCulpaService
     private lateinit var activity: Activity
     private val text: Editable = Editable.Factory.getInstance().newEditable("")
     private lateinit var info: EditorInfo
+    private lateinit var app: AppField
     private lateinit var root: View
+    private val translator = FakeTranslator()
     private val deck get() = (root as ViewGroup).getChildAt(0) as KeyboardDeck
 
     @Before fun prepare() {
         activity = Robolectric.buildActivity(Activity::class.java).setup().get()
-        Translator.replace(FakeTranslator())
+        Translator.replace(translator)
         ShadowSpeechRecognizer.reset()
         ShadowSpeechRecognizer.setIsOnDeviceRecognitionAvailable(true)
         val brain = Brain.get(activity)
+        // Los idiomas y lo demás que cambien otras pruebas.
+        brain.settings.prefs.edit().clear().commit()
         val deadline = System.currentTimeMillis() + 20_000
         while (brain.sources.isEmpty() && System.currentTimeMillis() < deadline) { Thread.sleep(20); pass(1) }
         brain.clearPersonal()
         service = Robolectric.buildService(MeaCulpaService::class.java).create().get()
         shadowOf(service.application).grantPermissions(Manifest.permission.RECORD_AUDIO)
-        ShadowKeyboardService.connection = AppField()
+        app = AppField()
         focus(InputType.TYPE_CLASS_TEXT or InputType.TYPE_TEXT_FLAG_CAP_SENTENCES)
         val ready = System.currentTimeMillis() + 10_000
         var emojis: Emojis? = null
@@ -112,11 +102,20 @@ class VoiceServiceTest {
         }
     }
 
+    /** Lo que hace Android al presentar un campo al teclado, sin enseñarlo todavía. */
+    private fun connect(restarting: Boolean) {
+        ReflectionHelpers.callInstanceMethod<Void>(
+            InputMethodService::class.java, service, "doStartInput",
+            ClassParameter.from(InputConnection::class.java, app), ClassParameter.from(EditorInfo::class.java, info),
+            ClassParameter.from(Boolean::class.javaPrimitiveType, restarting),
+        )
+    }
+
     private fun focus(type: Int) {
         info = EditorInfo().apply { inputType = type; initialSelStart = Selection.getSelectionStart(text).coerceAtLeast(0); initialSelEnd = initialSelStart }
         if (Selection.getSelectionStart(text) < 0) Selection.setSelection(text, 0)
-        ShadowKeyboardService.info = info
-        service.onStartInput(info, false)
+        connect(restarting = false)
+        ReflectionHelpers.setField(InputMethodService::class.java, service, "mDecorViewVisible", true)
         root = service.onCreateInputView()
         activity.setContentView(root, ViewGroup.LayoutParams(-1, -2))
         service.onStartInputView(info, false)
@@ -150,7 +149,7 @@ class VoiceServiceTest {
     /** El usuario toca en otro sitio del texto. */
     private fun touchText(at: Int) {
         pass(50)
-        ShadowKeyboardService.connection!!.setSelection(at, at); pass(50)
+        app.setSelection(at, at); pass(50)
     }
 
     @Test fun `dictar escribe en la app y teclear lo detiene`() {
@@ -194,7 +193,7 @@ class VoiceServiceTest {
 
     @Test fun `lo dictado sustituye a lo seleccionado`() {
         type("uno dos ")
-        ShadowKeyboardService.connection!!.setSelection(4, 7); pass(50)
+        app.setSelection(4, 7); pass(50)
         service.onMic(); pass(10)
         ear.triggerOnPartialResults(words("tr")); pass(50)
         ear.triggerOnResults(words("tres")); pass(50)
@@ -290,5 +289,136 @@ class VoiceServiceTest {
         assertEquals("❤️", bar.results.first())
         service.onMic()
         assertEquals("", text.toString())
+    }
+
+    /** La app vacía o cambia su campo y se lo vuelve a presentar al teclado, como al enviar un mensaje. */
+    private fun restart(change: () -> Unit) {
+        BaseInputConnection.removeComposingSpans(text)
+        change()
+        val at = Selection.getSelectionStart(text).coerceAtLeast(0)
+        info = EditorInfo().apply { inputType = info.inputType; initialSelStart = at; initialSelEnd = at }
+        connect(restarting = true)
+        service.onStartInputView(info, true)
+        pass(50)
+    }
+
+    @Test fun `lo enviado mientras se dicta no vuelve a aparecer`() {
+        service.onMic(); pass(10)
+        ear.triggerOnPartialResults(words("hola qué tal")); pass(50)
+        assertEquals("Hola qué tal", text.toString())
+        restart { text.clear() }
+        assertEquals("", text.toString())
+        assertFalse(deck.strip.listening)
+    }
+
+    @Test fun `lo dictado no se repite si la app reinicia el campo`() {
+        service.onMic(); pass(10)
+        ear.triggerOnPartialResults(words("hola qué tal")); pass(50)
+        restart { }
+        assertEquals("Hola qué tal", text.toString())
+        type(" y")
+        assertEquals("Hola qué tal y", text.toString())
+    }
+
+    @Test fun `ni si la app lo envia y esconde el teclado`() {
+        service.onMic(); pass(10)
+        ear.triggerOnPartialResults(words("hola qué tal")); pass(50)
+        // El aviso de que el campo está vacío llega después de la orden de esconderse.
+        text.clear()
+        service.onFinishInputView(true)
+        assertEquals("", text.toString())
+        assertFalse(deck.strip.listening)
+    }
+
+    @Test fun `si el campo pasa a ser contrasena lo dictado no se escribe en el`() {
+        service.onMic(); pass(10)
+        ear.triggerOnPartialResults(words("hola")); pass(50)
+        restart { text.clear(); info.inputType = InputType.TYPE_CLASS_TEXT or InputType.TYPE_TEXT_VARIATION_PASSWORD }
+        assertEquals("", text.toString())
+        assertFalse(deck.strip.listening)
+    }
+
+    /** Se abre el traductor y se dicta «hola mundo»; devuelve lo que falta por oír. */
+    private fun dictateToTranslate(): () -> Unit {
+        service.run(Shortcut.TRANSLATE); pass(20)
+        service.onMic(); pass(10)
+        ear.triggerOnPartialResults(words("hola mundo")); pass(50)
+        assertEquals("Hola mundo", opened.field.text)
+        assertEquals("Hello world", text.toString())
+        val old = ear
+        return { old.triggerOnPartialResults(words("hola mundo casa")); pass(50) }
+    }
+
+    private val opened get() = ReflectionHelpers.getField<Interpreter?>(service, "translation")!!
+
+    @Test fun `al cerrar el traductor se deja de escuchar`() {
+        val more = dictateToTranslate()
+        press("Cerrar la traducción")
+        assertNull(deck.bar)
+        more()
+        assertEquals("Hello world", text.toString())
+        assertFalse(deck.strip.listening)
+    }
+
+    @Test fun `al tocar la frase por traducir se deja de escuchar`() {
+        val more = dictateToTranslate()
+        opened.moveTo(4); pass(50)
+        more()
+        assertEquals("Hola mundo", opened.field.text)
+        opened.clear(); pass(50)
+        assertEquals("", text.toString())
+        service.onMic(); pass(10)
+        ear.triggerOnPartialResults(words("casa")); pass(50)
+        val old = ear
+        opened.clear(); pass(50)
+        old.triggerOnPartialResults(words("casa mundo")); pass(50)
+        assertEquals("lo vaciado no vuelve", "", opened.field.text)
+    }
+
+    @Test fun `al dar la vuelta a los idiomas lo dictado no se repite`() {
+        val more = dictateToTranslate()
+        press("Intercambiar los idiomas")
+        assertEquals("Hello world", opened.field.text)
+        more()
+        assertEquals("Hello world", opened.field.text)
+    }
+
+    @Test fun `lo dictado sin haber bajado el idioma sigue en la barra al tocar la app`() {
+        translator.installed -= "es"
+        type("uno dos ")
+        service.run(Shortcut.TRANSLATE); pass(20)
+        service.onMic(); pass(10)
+        ear.triggerOnPartialResults(words("hola mundo")); pass(50)
+        touchText(3)
+        assertFalse(deck.strip.listening)
+        assertEquals("Hola mundo", opened.field.text.trim())
+        type("s")
+        assertEquals("Hola mundo s", opened.field.text)
+    }
+
+    @Test fun `el traductor acaba de cerrarse mientras se dicta al buscador`() {
+        translator.instant = false
+        service.run(Shortcut.TRANSLATE); pass(20)
+        type("hola")
+        press("Cerrar la traducción")
+        service.run(Shortcut.EMOJI); press("Buscar emojis")
+        service.onMic(); pass(10)
+        ear.triggerOnPartialResults(words("cora")); pass(10)
+        pass(2_600)
+        assertTrue("se sigue escuchando", deck.strip.listening)
+        while (translator.waiting.isNotEmpty()) { translator.answer(); pass(20) }
+        assertEquals("Hello", text.toString())
+        ear.triggerOnPartialResults(words("corazón")); pass(10)
+        assertEquals("corazón", (deck.bar as EmojiSearchBar).field.text)
+    }
+
+    @Test fun `al vaciar la busqueda no vuelve lo dictado`() {
+        service.run(Shortcut.EMOJI); press("Buscar emojis")
+        service.onMic(); pass(10)
+        ear.triggerOnPartialResults(words("corazón")); pass(10)
+        val old = ear
+        press("Borrar búsqueda")
+        old.triggerOnPartialResults(words("corazón rojo")); pass(10)
+        assertEquals("", (deck.bar as EmojiSearchBar).field.text)
     }
 }

@@ -328,7 +328,9 @@ class Decoder(
     }
 
     private fun isStretched(typed: String) =
-        (2 until typed.length).any { typed[it] == typed[it - 1] && typed[it] == typed[it - 2] }
+        (2 until typed.length).any { typed[it] == typed[it - 1] && typed[it] == typed[it - 2] } ||
+            // Con dos ya vale en las que se alargan aposta: "noo", "sii".
+            typed.length == 3 && typed[2] == typed[1] && typed.dropLast(1) in EMPHATIC
 
     private fun literalCost(row: FloatArray, typed: Char): Float {
         val col = column(Letters.base(typed))
@@ -531,6 +533,7 @@ class Decoder(
         private const val SPELLING = 3.4f
         /** Cuánto pesa lo que se va escribiendo al decidir qué tecla se quería. */
         private const val AIM = 0.9f
+        private val EMPHATIC = "no si sí ya ay uy oy eh ah oh uf ja je va".split(' ').toSet()
         /** Detrás de estas, un verbo acabado en -o puede ser yo ahora o alguien antes. */
         private val EITHER_PERSON = "yo ya no me te le lo la os nos les los las y o que si como cuando donde porque pero también siempre nunca hoy así aquí".split(' ').toSet()
         private val CLITICS = "yo me te le lo la os nos les los las no".split(' ').toSet()

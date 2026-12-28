@@ -1,6 +1,10 @@
 package io.github.ignaciopmon.meaculpa.ime
 
+import android.app.DownloadManager
+import android.net.ConnectivityManager
+import android.net.NetworkCapabilities
 import android.os.Looper
+import com.google.mlkit.common.sdkinternal.MlKitContext
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
 import org.junit.Assert.assertTrue
@@ -10,6 +14,11 @@ import org.robolectric.RobolectricTestRunner
 import org.robolectric.RuntimeEnvironment
 import org.robolectric.Shadows.shadowOf
 import org.robolectric.annotation.Config
+import org.robolectric.annotation.Implementation
+import org.robolectric.annotation.Implements
+import org.robolectric.shadows.ShadowDownloadManager
+import org.robolectric.shadows.ShadowNetworkCapabilities
+import org.robolectric.util.ReflectionHelpers
 
 @RunWith(RobolectricTestRunner::class)
 @Config(sdk = [26, 35])
@@ -80,9 +89,53 @@ class TranslatorTest {
         }
     }
 
+    /** El de Robolectric deja lo encargado en un estado que no existe, y ML Kit lo da por fallido. */
+    @Implements(DownloadManager::class)
+    class Downloads : ShadowDownloadManager() {
+        @Implementation public override fun enqueue(request: DownloadManager.Request): Long {
+            shadowOf(request).status = DownloadManager.STATUS_PENDING
+            return super.enqueue(request)
+        }
+    }
+
+    @Config(shadows = [Downloads::class])
+    @Test fun `si ahora se aceptan datos moviles no se sigue esperando al wifi`() {
+        val app = RuntimeEnvironment.getApplication()
+        val connectivity = app.getSystemService(ConnectivityManager::class.java)
+        val mobile = ShadowNetworkCapabilities.newInstance().also { shadowOf(it).addCapability(NetworkCapabilities.NET_CAPABILITY_INTERNET) }
+        shadowOf(connectivity).setNetworkCapabilities(connectivity.activeNetwork, mobile)
+        val android = shadowOf(app.getSystemService(DownloadManager::class.java))
+        fun asked() = (0L..9L).mapNotNull { android.getRequest(it) }.map { shadowOf(it) }
+
+        MlKitTranslator(app).download(setOf("fr"), onlyWifi = true) { }
+        wait { asked().isNotEmpty() }
+        assertEquals(DownloadManager.Request.NETWORK_WIFI, asked().single().allowedNetworkTypes)
+        asked().single().status = DownloadManager.STATUS_PAUSED
+
+        // Al reiniciar el móvil Android recuerda la descarga, pero la biblioteca empieza de cero.
+        ReflectionHelpers.setStaticField(MlKitContext::class.java, "zzb", null)
+        MlKitTranslator(app).download(setOf("fr"), onlyWifi = false) { }
+        wait { asked().singleOrNull()?.allowedNetworkTypes == ANY_NETWORK }
+        // Y sigue ahí: no era una pasajera que ML Kit retira enseguida.
+        Thread.sleep(300)
+        assertEquals(ANY_NETWORK, asked().single().allowedNetworkTypes)
+
+        // Otra vez lo mismo. La biblioteca recuerda por qué servidor iba, y ya ha pasado por los dos.
+        val before = asked().single()
+        before.status = DownloadManager.STATUS_PAUSED
+        ReflectionHelpers.setStaticField(MlKitContext::class.java, "zzb", null)
+        var trouble: Trouble? = null
+        MlKitTranslator(app).download(setOf("fr"), onlyWifi = false) { trouble = it }
+        wait { trouble != null || asked().singleOrNull().let { it != null && it !== before } }
+        assertEquals("se vuelve a bajar", null, trouble)
+        assertEquals(1, asked().size)
+    }
+
     private fun wait(done: () -> Boolean) {
         val deadline = System.currentTimeMillis() + 15_000
         while (!done() && System.currentTimeMillis() < deadline) { Thread.sleep(10); shadowOf(Looper.getMainLooper()).idle() }
         assertTrue("no ha contestado", done())
     }
+
+    private companion object { const val ANY_NETWORK = -1 }
 }

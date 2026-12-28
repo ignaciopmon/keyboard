@@ -52,6 +52,8 @@ class TranslateServiceTest {
         var actions = 0
         /** La ventana ya no es la que manda: Android tira lo que se le mande. */
         var dead = false
+        /** No avisa de dónde está el cursor, ni al empezar ni después. */
+        var mute = false
         private var depth = 0
         private var last = state()
         private val updates = ArrayDeque<Pair<List<Int>, List<Int>>>()
@@ -76,7 +78,7 @@ class TranslateServiceTest {
         fun report() {
             if (depth > 0) return
             val now = state()
-            if (now != last) updates += last to now
+            if (now != last && !mute) updates += last to now
             last = now
         }
 
@@ -139,9 +141,9 @@ class TranslateServiceTest {
     private val field get() = opened!!.field
     private val opened get() = ReflectionHelpers.getField<Interpreter?>(service, "translation")
 
-    private fun layout() {
+    private fun layout(wide: Float = 1f) {
         val metrics = service.resources.displayMetrics
-        deck.measure(View.MeasureSpec.makeMeasureSpec(metrics.widthPixels, View.MeasureSpec.EXACTLY), View.MeasureSpec.makeMeasureSpec(0, View.MeasureSpec.UNSPECIFIED))
+        deck.measure(View.MeasureSpec.makeMeasureSpec((metrics.widthPixels * wide).toInt(), View.MeasureSpec.EXACTLY), View.MeasureSpec.makeMeasureSpec(0, View.MeasureSpec.UNSPECIFIED))
         deck.layout(0, 0, deck.measuredWidth, deck.measuredHeight)
     }
 
@@ -341,6 +343,33 @@ class TranslateServiceTest {
         assertEquals("Hello world x", box.text.toString())
     }
 
+    @Test fun `el traductor acaba de cerrarse mientras se busca un emoji`() {
+        val ready = System.currentTimeMillis() + 10_000
+        var emojis: Emojis? = null
+        Emojis.load(service) { emojis = it }
+        while (emojis == null && System.currentTimeMillis() < ready) { Thread.sleep(20); idle(1) }
+        translator.instant = false
+        translate()
+        type("hola")
+        answer()
+        click("Cerrar la traducción")
+        assertNotNull(opened)
+        service.show(Place.EMOJI); idle()
+        click("Buscar emojis")
+        val search = deck.bar as EmojiSearchBar
+        type("so")
+        while (translator.waiting.isNotEmpty()) answer()
+        assertNull(opened)
+        assertEquals("Hello", box.text.toString())
+        type("l")
+        assertTrue("el buscador sigue ahí", deck.bar === search)
+        assertEquals("sol", search.field.text)
+        service.show(Place.KEYS); idle()
+        assertNull(deck.bar)
+        type(" x")
+        assertEquals("Hello x", box.text.toString())
+    }
+
     @Test fun `cerrar no espera para siempre`() {
         translator.instant = false
         translate()
@@ -366,6 +395,42 @@ class TranslateServiceTest {
         while (translator.waiting.isNotEmpty()) answer()
         assertEquals("Hello", box.text.toString())
         assertEquals("", box.composing)
+    }
+
+    @Test fun `si la ultima traduccion falla queda lo tecleado, no un trozo`() {
+        translator.instant = false
+        translate()
+        type("hola")
+        answer(); answer()
+        type(" mundo")
+        assertEquals("Hello", box.text.toString())
+        translator.broken = true
+        hide()
+        while (translator.waiting.isNotEmpty()) answer()
+        assertEquals("Hola mundo", box.text.toString())
+        assertEquals("", box.composing)
+    }
+
+    @Test fun `un espacio de mas no deshace la traduccion si la ultima falla`() {
+        translator.instant = false
+        translate()
+        type("hola mundo")
+        while (translator.waiting.isNotEmpty()) answer()
+        type(" ")
+        translator.broken = true
+        hide()
+        while (translator.waiting.isNotEmpty()) answer()
+        assertEquals("Hello world", box.text.toString())
+        assertEquals("", box.composing)
+    }
+
+    @Test fun `una traduccion vacia no se come la frase`() {
+        translate()
+        type("hola ")
+        translator.empty = true
+        type("mundo|")
+        assertEquals("Hola mundo", box.text.toString())
+        assertEquals("", field.text)
     }
 
     @Test fun `una traduccion que llega tarde no toca otra app`() {
@@ -460,7 +525,7 @@ class TranslateServiceTest {
     }
 
     private fun restart() {
-        val end = Selection.getSelectionStart(box.text)
+        val end = if (box.mute) -1 else Selection.getSelectionStart(box.text)
         BaseInputConnection.removeComposingSpans(box.text)
         box.info = EditorInfo().apply { inputType = box.info.inputType; imeOptions = box.info.imeOptions; initialSelStart = end; initialSelEnd = end }
         method.restartInput(box.connection, box.info)
@@ -478,6 +543,15 @@ class TranslateServiceTest {
         assertEquals("Hello world", box.text.toString())
         type("|")
         assertEquals("Hello world", box.text.toString())
+    }
+
+    @Test fun `la app reinicia el campo sin decir donde esta el cursor`() {
+        translate()
+        type("hola")
+        box.mute = true
+        restart()
+        type(" mundo")
+        assertEquals("nada repetido", "hello world", box.text.toString().lowercase())
     }
 
     @Test fun `la app olvida que el texto era provisional`() {
@@ -621,6 +695,66 @@ class TranslateServiceTest {
         click("Cancelar")
         assertNotNull(label("datos móviles"))
         assertTrue(translator.waiting.isEmpty())
+    }
+
+    @Test fun `lo que espera al wifi lo sigue diciendo al volver a abrir`() {
+        translator.installed -= "es"
+        translator.network = Network.METERED
+        translate()
+        click("Esperar wifi")
+        translator.percent = null
+        translate()
+        assertNull(bar)
+        translate()
+        assertEquals(setOf("es") to true, translator.downloads.last())
+        assertNotNull(label("en cuanto haya wifi"))
+    }
+
+    @Test fun `el aviso de gastar datos se lee entero`() {
+        translator.installed -= "es"
+        translator.network = Network.METERED
+        for (scale in listOf(1f, 1.3f)) {
+            RuntimeEnvironment.setQualifiers("+w360dp")
+            RuntimeEnvironment.setFontScale(scale)
+            service.onConfigurationChanged(Configuration(service.resources.configuration))
+            focus(Box())
+            translate()
+            repeat(2) { idle(); layout() }
+            val note = (label("datos móviles") as android.widget.TextView).layout
+            assertEquals("letra a $scale", 0, (0 until note.lineCount).sumOf(note::getEllipsisCount))
+            picture("traducir-datos-360-$scale")
+            translate()
+        }
+    }
+
+    @Test fun `el aviso de gastar datos se lee a una mano y flotando`() {
+        translator.installed -= "es"
+        translator.network = Network.METERED
+        RuntimeEnvironment.setQualifiers("+w360dp")
+        for (scale in listOf(1f, 1.3f)) for (floating in listOf(false, true)) {
+            RuntimeEnvironment.setFontScale(scale)
+            service.onConfigurationChanged(Configuration(service.resources.configuration))
+            settings.floating = floating
+            settings.hand = Hand.LEFT
+            settings.handWidth = Settings.MIN_HAND_WIDTH
+            idle(1000)
+            focus(Box())
+            translate()
+            // Mientras cambia de tamaño se mide con varios anchos.
+            for (wide in listOf(1f, 0.6f, 1f)) { idle(); layout(wide) }
+            picture("traducir-datos-estrecho-$scale-$floating")
+            val note = label("datos móviles") as android.widget.TextView
+            val lines = (0 until note.layout.lineCount).map { note.text.substring(note.layout.getLineStart(it), note.layout.getLineEnd(it)) }
+            assertEquals("letra a $scale", 0, (0 until note.layout.lineCount).sumOf(note.layout::getEllipsisCount))
+            assertTrue("se parten palabras: $lines", lines.dropLast(1).all { it.last().isWhitespace() })
+            val texts = listOf(note, label("=Esperar wifi")!!, label("=Bajar")!!)
+            for (button in texts.drop(1)) assertTrue("el texto y los botones se pisan", button.left >= note.right || button.top >= note.bottom)
+            if (scale == 1f) for (name in listOf("=Español", "=Inglés")) {
+                assertEquals("«$name» se corta", 0, (label(name) as android.widget.TextView).layout.getEllipsisCount(0))
+            }
+            for (view in texts) assertTrue("«${(view as android.widget.TextView).text}» se sale", view.left >= 0 && view.right <= (view.parent as View).width && view.bottom <= (view.parent as View).height)
+            translate()
+        }
     }
 
     @Test fun `sin red y sin sitio se dice`() {

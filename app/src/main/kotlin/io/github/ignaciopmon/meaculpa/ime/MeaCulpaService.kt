@@ -235,6 +235,8 @@ class MeaCulpaService : InputMethodService(), KeyboardController.Host, StripView
         // Recién arrancado el proceso puede pedirse el teclado antes de saber para qué campo; en
         // cuanto se sepa, Android vuelve a llamar.
         if (info == null) return
+        // La app ya ha dado por escrito lo que se estaba oyendo, o lo ha enviado: no se escribe otra vez.
+        dictation.leave()
         if (painted != palette()) setInputView(onCreateInputView())
         // Al enviar un mensaje, al girar… se vuelve a empezar en el mismo campo: la traducción sigue abierta.
         val same = restarting || info === started
@@ -379,7 +381,12 @@ class MeaCulpaService : InputMethodService(), KeyboardController.Host, StripView
         editing.perform(action)
     }
     override fun insert(text: String) = controller.insert(text)
-    override fun backspace(repeating: Boolean) = controller.onBackspace(repeating)
+    override fun backspace(repeating: Boolean) {
+        val opened = translation.takeIf { deck?.panel is EditPanel } ?: return controller.onBackspace(repeating)
+        // Traduciendo, las teclas borran en la barra; el panel de editar, en la app, como sus demás botones.
+        opened.restart()
+        target.sendBackspace()
+    }
     override fun say(text: String) { deck?.strip?.say(text) }
 
     override fun launch(intent: Intent) {

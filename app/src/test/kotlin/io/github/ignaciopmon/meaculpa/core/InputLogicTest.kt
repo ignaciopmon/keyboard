@@ -98,7 +98,7 @@ class InputLogicTest {
 
     @Test fun `respeta el lenguaje de los mensajes`() {
         for (text in listOf(
-            "mandame la ubi" to "mándame la ubi", "holaaa que tal" to "holaaa que tal", "uff que frio" to "uff que frío",
+            "mandame la ubi" to "mándame la ubi", "holaaa que tal" to "holaaa que tal", "noo sii" to "noo sii", "ehh ayy" to "ehh ayy", "uff que frio" to "uff que frío",
             "nos vemos en zoom" to "nos vemos en zoom", "ponme un cafe" to "ponme un café", "tqm bb xq si" to "tqm bb xq si",
             "llego en 5 min" to "llego en 5 min", "pasame el link" to "pásame el link", "ok vale jajajaja" to "ok vale jajajaja",
         )) assertEquals(text.second + " ", Session().type(text.first + " ").field.text)
