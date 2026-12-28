@@ -141,9 +141,9 @@ class TranslateServiceTest {
     private val field get() = opened!!.field
     private val opened get() = ReflectionHelpers.getField<Interpreter?>(service, "translation")
 
-    private fun layout() {
+    private fun layout(wide: Float = 1f) {
         val metrics = service.resources.displayMetrics
-        deck.measure(View.MeasureSpec.makeMeasureSpec(metrics.widthPixels, View.MeasureSpec.EXACTLY), View.MeasureSpec.makeMeasureSpec(0, View.MeasureSpec.UNSPECIFIED))
+        deck.measure(View.MeasureSpec.makeMeasureSpec((metrics.widthPixels * wide).toInt(), View.MeasureSpec.EXACTLY), View.MeasureSpec.makeMeasureSpec(0, View.MeasureSpec.UNSPECIFIED))
         deck.layout(0, 0, deck.measuredWidth, deck.measuredHeight)
     }
 
@@ -409,6 +409,28 @@ class TranslateServiceTest {
         while (translator.waiting.isNotEmpty()) answer()
         assertEquals("Hola mundo", box.text.toString())
         assertEquals("", box.composing)
+    }
+
+    @Test fun `un espacio de mas no deshace la traduccion si la ultima falla`() {
+        translator.instant = false
+        translate()
+        type("hola mundo")
+        while (translator.waiting.isNotEmpty()) answer()
+        type(" ")
+        translator.broken = true
+        hide()
+        while (translator.waiting.isNotEmpty()) answer()
+        assertEquals("Hello world", box.text.toString())
+        assertEquals("", box.composing)
+    }
+
+    @Test fun `una traduccion vacia no se come la frase`() {
+        translate()
+        type("hola ")
+        translator.empty = true
+        type("mundo|")
+        assertEquals("Hola mundo", box.text.toString())
+        assertEquals("", field.text)
     }
 
     @Test fun `una traduccion que llega tarde no toca otra app`() {
@@ -701,6 +723,36 @@ class TranslateServiceTest {
             val note = (label("datos móviles") as android.widget.TextView).layout
             assertEquals("letra a $scale", 0, (0 until note.lineCount).sumOf(note::getEllipsisCount))
             picture("traducir-datos-360-$scale")
+            translate()
+        }
+    }
+
+    @Test fun `el aviso de gastar datos se lee a una mano y flotando`() {
+        translator.installed -= "es"
+        translator.network = Network.METERED
+        RuntimeEnvironment.setQualifiers("+w360dp")
+        for (scale in listOf(1f, 1.3f)) for (floating in listOf(false, true)) {
+            RuntimeEnvironment.setFontScale(scale)
+            service.onConfigurationChanged(Configuration(service.resources.configuration))
+            settings.floating = floating
+            settings.hand = Hand.LEFT
+            settings.handWidth = Settings.MIN_HAND_WIDTH
+            idle(1000)
+            focus(Box())
+            translate()
+            // Mientras cambia de tamaño se mide con varios anchos.
+            for (wide in listOf(1f, 0.6f, 1f)) { idle(); layout(wide) }
+            picture("traducir-datos-estrecho-$scale-$floating")
+            val note = label("datos móviles") as android.widget.TextView
+            val lines = (0 until note.layout.lineCount).map { note.text.substring(note.layout.getLineStart(it), note.layout.getLineEnd(it)) }
+            assertEquals("letra a $scale", 0, (0 until note.layout.lineCount).sumOf(note.layout::getEllipsisCount))
+            assertTrue("se parten palabras: $lines", lines.dropLast(1).all { it.last().isWhitespace() })
+            val texts = listOf(note, label("=Esperar wifi")!!, label("=Bajar")!!)
+            for (button in texts.drop(1)) assertTrue("el texto y los botones se pisan", button.left >= note.right || button.top >= note.bottom)
+            if (scale == 1f) for (name in listOf("=Español", "=Inglés")) {
+                assertEquals("«$name» se corta", 0, (label(name) as android.widget.TextView).layout.getEllipsisCount(0))
+            }
+            for (view in texts) assertTrue("«${(view as android.widget.TextView).text}» se sale", view.left >= 0 && view.right <= (view.parent as View).width && view.bottom <= (view.parent as View).height)
             translate()
         }
     }

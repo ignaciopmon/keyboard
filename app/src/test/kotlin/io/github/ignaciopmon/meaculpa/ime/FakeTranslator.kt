@@ -10,6 +10,8 @@ class FakeTranslator : Translator {
     val waiting = ArrayDeque<Request>()
     val asked = ArrayList<String>()
     var broken = false
+    /** Contesta, pero sin nada. */
+    var empty = false
     var resting = false
     override var network = Network.FREE
     val downloads = ArrayList<Pair<Set<String>, Boolean>>()
@@ -45,7 +47,7 @@ class FakeTranslator : Translator {
         if (instant) then(translate(text, to)) else waiting += Request(text, from, to, then)
     }
 
-    private fun translate(text: String, to: String) = if (broken) null else say(text, to)
+    private fun translate(text: String, to: String) = if (broken) null else if (empty) "" else say(text, to)
 
     /** Contesta a la petición más antigua. */
     fun answer() = waiting.removeFirst().let { it.answer(translate(it.text, it.to)) }

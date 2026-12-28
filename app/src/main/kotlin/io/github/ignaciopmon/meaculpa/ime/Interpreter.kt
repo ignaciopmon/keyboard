@@ -191,7 +191,7 @@ class Interpreter(
         val tail = text.drop(head.length + core.length)
         val target = to
         if (core.none { it.isLetterOrDigit() }) return then(text.trim())
-        translator.translate(core, from, target) { then(it?.let { (head + polish(core, it, target) + tail).trim() }) }
+        translator.translate(core, from, target) { then(it?.let { (head + polish(core, it, target).ifEmpty { core } + tail).trim() }) }
     }
 
     // --- Lo que hacen los demás -----------------------------------------------------------------------
@@ -360,7 +360,8 @@ class Interpreter(
         epoch++
         main.removeCallbacks(giveUp)
         if (!write) return translator.rest()
-        val draft = listOf(field.text).filter { it.isNotBlank() && (outbox.isNotEmpty() || it != shownFor) }
+        // Un espacio de más al final no cambia la traducción.
+        val draft = listOf(field.text).filter { it.isNotBlank() && (outbox.isNotEmpty() || it.trim() != shownFor.trim()) }
         val pending = outbox + draft
         val coming = state == State.Ready && pending.isNotEmpty()
         var written = if (coming || pending.isEmpty()) shown else ""

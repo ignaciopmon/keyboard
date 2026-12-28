@@ -16,7 +16,7 @@ import kotlin.math.min
 
 /**
  * Buscador de emojis: va encima de la tira mientras las teclas escriben en él, y enseña en una fila lo
- * que encuentra. Lo buscado no se guarda.
+ * que encuentra. No queda historial de lo buscado.
  */
 @SuppressLint("ViewConstructor")
 class EmojiSearchBar(context: Context, private val desk: Desk, private val listener: Listener) : LinearLayout(context) {
