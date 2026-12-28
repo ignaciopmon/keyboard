@@ -127,6 +127,7 @@ class MlKitTranslator(private val context: Context) : Translator {
         // ML Kit sigue por el servidor siguiente al último que probó, aunque fuera antes de reiniciar.
         // Si ya había pasado por los dos, no volvería a bajar nada nunca.
         if (downloading.isEmpty()) context.getSharedPreferences(ATTEMPTS, Context.MODE_PRIVATE).edit().clear().apply()
+        if (!joining) arriving = false
         downloading += models
         val conditions = DownloadConditions.Builder().apply { if (onlyWifi) requireWifi() }.build()
         safely({ Tasks.whenAll(models.map { manager.download(model(it), conditions) }).continueWith { it.isSuccessful } }) { done ->
@@ -145,6 +146,9 @@ class MlKitTranslator(private val context: Context) : Translator {
 
     override fun isDownloading(models: Set<String>) = models.any { it in downloading }
 
+    /** De la descarga en marcha ya se ha visto llegar algo. */
+    private var arriving = false
+
     /** De bajar se encarga Android; esta app no baja otra cosa. */
     override fun progress(): Float? = runCatching {
         val active = DownloadManager.STATUS_RUNNING or DownloadManager.STATUS_PENDING or DownloadManager.STATUS_PAUSED
@@ -157,7 +161,9 @@ class MlKitTranslator(private val context: Context) : Translator {
                 total += it.getLong(it.getColumnIndexOrThrow(DownloadManager.COLUMN_TOTAL_SIZE_BYTES)).coerceAtLeast(0)
                 paused = paused || it.getInt(it.getColumnIndexOrThrow(DownloadManager.COLUMN_STATUS)) == DownloadManager.STATUS_PAUSED
             }
-            if (paused) null else if (total == 0L) 0f else done.toFloat() / total
+            if (total > 0) arriving = true
+            // Al acabar, Android olvida la descarga mientras ML Kit la instala.
+            if (paused) null else if (total == 0L) if (arriving) 1f else 0f else done.toFloat() / total
         }
     }.getOrDefault(0f)
 
