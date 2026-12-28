@@ -307,6 +307,8 @@ class MainActivity : Activity() {
             toggle(getString(R.string.opt_correct), getString(R.string.opt_correct_text), { s.correct }) { s.correct = it },
             toggle(getString(R.string.opt_suggest), null, { s.suggest }) { s.suggest = it },
             toggle(getString(R.string.opt_predict), getString(R.string.opt_predict_text), { s.predict }) { s.predict = it },
+            toggle(getString(R.string.opt_glide), getString(R.string.opt_glide_text), { s.glide }) { s.glide = it },
+            toggle(getString(R.string.opt_glide_trail), getString(R.string.opt_glide_trail_text), { s.glideTrail }) { s.glideTrail = it },
             toggle(getString(R.string.opt_confess), getString(R.string.opt_confess_text), { s.confess }) { s.confess = it },
         ))
     }

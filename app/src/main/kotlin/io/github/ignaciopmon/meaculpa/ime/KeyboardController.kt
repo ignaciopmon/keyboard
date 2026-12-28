@@ -14,12 +14,14 @@ import io.github.ignaciopmon.meaculpa.core.Key
 import io.github.ignaciopmon.meaculpa.core.KeyKind
 import io.github.ignaciopmon.meaculpa.core.KeyLayout
 import io.github.ignaciopmon.meaculpa.core.Layouts
+import io.github.ignaciopmon.meaculpa.core.Letters
 import io.github.ignaciopmon.meaculpa.core.LocalField
 import io.github.ignaciopmon.meaculpa.core.Page
 import io.github.ignaciopmon.meaculpa.core.Route
 import io.github.ignaciopmon.meaculpa.core.Suggestions
 import io.github.ignaciopmon.meaculpa.core.Tap
 import io.github.ignaciopmon.meaculpa.core.TextTarget
+import io.github.ignaciopmon.meaculpa.core.Trail
 import io.github.ignaciopmon.meaculpa.core.TypingMemory
 
 /** Une el dibujo, la escritura y lo aprendido. No sabe nada de servicios de Android. */
@@ -44,6 +46,8 @@ class KeyboardController(
     private var geometry = Geometry(letters)
     private var lettersGeometry = geometry
     private var decoder: Decoder? = null
+    /** Se crea con el primer trazo: a quien no desliza no le cuesta nada. */
+    private var reader: ((Trail, Int, Boolean) -> List<String>)? = null
     private var memory = newMemory()
     private var logic = InputLogic(target, memory, this) { decoder }
     private var symbolTyped = false
@@ -100,6 +104,7 @@ class KeyboardController(
     private fun newMemory() = TypingMemory({ letters }, profile.model, profile.stats)
 
     fun start(traits: FieldTraits, cursor: Int, landscape: Boolean, firstPage: Page, action: EnterAction) {
+        view?.dropGlide()
         logic.abandon()
         lastStart = Start(traits, landscape, firstPage, action)
         brain.ensurePersonal()
@@ -131,9 +136,11 @@ class KeyboardController(
                 learn = traits.learn && !settings.incognito,
                 spaceAfterPunctuation = traits.spaceAfterPunctuation,
                 predict = settings.predict && settings.suggest,
+                glide = traits.suggest && settings.glide,
             ),
             cursor,
         )
+        view?.glides = logic.traits.glide
         updateShift(keepLock = false)
     }
 
@@ -150,6 +157,7 @@ class KeyboardController(
      * ni corrige, ni aprende. Sin [learn], lo que se escribe no se guarda.
      */
     fun redirect(field: LocalField?, cursor: Int = 0, known: Boolean = true, learn: Boolean = true) {
+        view?.dropGlide()
         logic.finish()
         target.to = field ?: app
         val last = lastStart
@@ -164,14 +172,17 @@ class KeyboardController(
                 suggest = known && (settings.suggest || settings.correct),
                 correct = known && settings.correct,
                 learn = learn && known && last?.traits?.learn != false && !settings.incognito,
+                glide = known && settings.glide,
             ),
             field.cursor,
         )
+        view?.glides = logic.traits.glide
         turn(Page.LETTERS)
         updateShift(keepLock = false)
     }
 
     fun finish() {
+        view?.dropGlide()
         logic.finish()
         brain.saveNow()
     }
@@ -203,6 +214,7 @@ class KeyboardController(
 
     private fun rebuildDecoder() {
         // El decodificador usa siempre tu puntería real, aunque las teclas no se muevan.
+        reader = null
         decoder = brain.sources.takeIf { it.isNotEmpty() }?.let { Decoder(profile.geometry(letters), it, brain.untouchable, brain.habits, brain.unwanted, brain.chat) }
     }
 
@@ -260,6 +272,48 @@ class KeyboardController(
         updateShift()
     }
 
+    // --- Deslizar -----------------------------------------------------------------------------------
+
+    private fun read(trail: Trail, live: Boolean): List<String> {
+        val read = reader ?: brain.sources.takeIf { it.isNotEmpty() }
+            ?.let { GlideEngine.current.reader(letters, it, profile.strokes, brain.unwanted) }?.also { reader = it }
+        return read?.invoke(trail, READINGS, live).orEmpty()
+    }
+
+    override fun onGlideStart() {
+        dropChips()
+        logic.aim()
+    }
+
+    override fun onGliding(trail: Trail) {
+        if (!settings.suggest) return
+        val words = read(trail, live = true).ifEmpty { return }
+        val case = when (view?.shift) { Shift.LOCK -> "XX"; Shift.ON -> "X"; else -> "x" }
+        val shown = words.map { Letters.matchCase(it, case) }
+        strip?.suggestions = Suggestions(shown[0], shown.drop(1), null)
+    }
+
+    override fun onGlide(trail: Trail, short: Boolean): Boolean {
+        val words = read(trail, live = false)
+        // Un roce que se lee como «a» o como «y» es que se ha tocado esa letra.
+        if (words.isEmpty() || short && words[0].length == 1) {
+            logic.aimless()
+            return false
+        }
+        logic.glide(words, trail, view?.shift == Shift.ON, view?.shift == Shift.LOCK, SystemClock.uptimeMillis())
+        updateShift()
+        return true
+    }
+
+    override fun onGlideCancel() = logic.aimless()
+
+    override fun onSweep(words: Int) = logic.sweep(words)
+
+    override fun onSweepDone() {
+        logic.sweepDone()
+        updateShift()
+    }
+
     override fun onShift(shift: Shift) = Unit
 
     override fun onKey(key: Key) {
@@ -293,7 +347,7 @@ class KeyboardController(
     /** Quita [word] de las sugerencias. */
     fun hide(word: String) {
         brain.hideWord(word)
-        logic.refresh()
+        logic.hide(word)
     }
 
     override fun onSwitchKeyboard() = host.switchKeyboard()
@@ -334,4 +388,15 @@ class KeyboardController(
     override fun onCorrectionRejected(word: String, offered: String) = brain.neverCorrect(word, offered)
     override fun onCorrectionKept(typed: String, applied: String) = brain.kept(typed, applied)
     override fun onFixed(typed: String, meant: String, sure: Boolean) = brain.fixed(typed, meant, sure)
+
+    override fun onGlided(word: String, trail: Trail) {
+        GlideEngine.current.teach(trail, word, letters, profile.strokes)
+        reader = null
+        brain.traced(profile)
+    }
+
+    private companion object {
+        /** La elegida, las dos que caben a sus lados y otra por si se quita alguna. */
+        const val READINGS = 4
+    }
 }

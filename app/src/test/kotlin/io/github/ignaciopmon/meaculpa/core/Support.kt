@@ -57,7 +57,16 @@ class FakeField(var text: String = "", var cursor: Int = text.length) : TextTarg
     override fun textBefore(length: Int) = text.substring(0, cursor).takeLast(length)
     override fun textAfter(length: Int) = text.substring(maxOf(cursor, selectionEnd)).take(length)
     override fun hasSelection() = selectionEnd > cursor
-    override fun wantsCapital() = false
+    /** Pide mayúscula al empezar una frase; con [shouting], en todas las letras. */
+    var sentences = false
+    var shouting = false
+    override fun wantsCapital() = shouting || sentences && textBefore(64).let { t -> t.isBlank() || t.last().isWhitespace() && t.trimEnd().last() in ".!?" }
+    override fun select(length: Int): Boolean {
+        val end = maxOf(cursor, selectionEnd)
+        cursor = end - length
+        selectionEnd = if (length > 0) end else -1
+        return true
+    }
     override fun enter(): Boolean { if (multiline) commit("\n") else actions++; return multiline }
     override fun sendBackspace() = Unit
     override fun batch(block: () -> Unit) = block()
@@ -74,6 +83,8 @@ class Session(langs: List<String> = listOf("es"), text: String = "") : InputList
     var suggestions = Suggestions.NONE
     val habits = Habits()
     val fixed = ArrayList<String>()
+    val glided = ArrayList<String>()
+    val done = ArrayList<String>()
     val mix = LanguageMix(langs.map { Expectation(dictionary(it), context(it), habits) })
     val memory = TypingMemory({ LETTERS }, model, stats)
     val logic = InputLogic(field, memory, this) { decoder }
@@ -93,7 +104,9 @@ class Session(langs: List<String> = listOf("es"), text: String = "") : InputList
         decoder = newDecoder()
     }
     override fun onWordKept(word: String) { kept += word }
+    override fun onGlided(word: String, trail: Trail) { glided += word }
     override fun onWordDone(word: String, before: Before) {
+        done += "${before.first} $word"
         if (mix.saw(word)) decoder = newDecoder()
         if (mix.sources().any { it.frequency(word) >= 0 }) habits.saw(word, before)
     }

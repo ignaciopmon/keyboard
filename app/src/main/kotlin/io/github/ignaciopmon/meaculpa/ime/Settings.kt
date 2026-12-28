@@ -29,6 +29,9 @@ class Settings(context: Context) {
     var suggest by flag("suggest", true)
     var predict by flag("predict", true)
     var confess by flag("confess", true)
+    /** Escribir sin levantar el dedo de una letra a otra, y borrar palabras deslizando desde borrar. */
+    var glide by flag("glide", true)
+    var glideTrail by flag("glideTrail", true)
     /** Mientras está puesto no se aprende ni se guarda nada. */
     var incognito by flag("incognito", false)
 
