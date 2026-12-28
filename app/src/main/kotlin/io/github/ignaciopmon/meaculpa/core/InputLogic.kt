@@ -99,7 +99,7 @@ class InputLogic(
     }
 
     fun finish() {
-        if (composing.isNotEmpty()) target.finishComposing()
+        if (composing.isNotEmpty() || dictating) target.finishComposing()
         confirm()
         learn()
         forget()
@@ -131,7 +131,7 @@ class InputLogic(
     /** El cursor se ha movido por algo ajeno al teclado. */
     fun cursorMoved(position: Int, selection: Boolean) {
         confirm()
-        if (composing.isNotEmpty()) target.finishComposing()
+        if (composing.isNotEmpty() || dictating) target.finishComposing()
         learn()
         forget()
         memory.moveTo(position)
@@ -379,16 +379,42 @@ class InputLogic(
         refresh()
     }
 
-    /** Lo que se va oyendo al dictar; con [done] queda escrito. */
+    /**
+     * Lo que se va oyendo al dictar: cada aviso sustituye al anterior hasta que, con [done], queda
+     * escrito. Se separa de lo que ya haya y empieza en mayúscula donde tocaría al teclear. Sin nada
+     * oído aún, solo da por escrita la palabra a medias.
+     */
     fun dictate(text: String, done: Boolean) {
-        if (!dictating) settleHere()
-        dictating = !done
-        if (done) target.commit(text) else target.compose(text)
-        if (done) memory.reset(memory.absoluteCursor + text.length)
+        val heard = text.trim()
+        if (heard.isEmpty()) {
+            if (!dictating) { settleHere(); refresh() }
+            return
+        }
+        target.batch {
+            if (!dictating) {
+                settleHere()
+                dictating = true
+                if (heard[0] !in CLOSING && target.textBefore(1).any { !it.isWhitespace() && it !in OPENING }) put(" ", null)
+                dictatedCapital = target.wantsCapital()
+            }
+            // En «¿qué tal?» la mayúscula es para la letra, no para el signo.
+            val first = heard.indexOfFirst { it !in OPENING }
+            val shown = if (dictatedCapital && first >= 0) heard.replaceRange(first, first + 1, heard[first].uppercase()) else heard
+            if (!done) {
+                target.compose(shown)
+                return@batch
+            }
+            dictating = false
+            put(shown, null)
+            // Detrás, un espacio para seguir; como el de las sugerencias, un signo se lo come.
+            autoSpace = traits.spaceAfterPunctuation && target.textAfter(1).none { it.isWhitespace() || it in CLOSING }
+            if (autoSpace) put(" ", null)
+        }
         refresh()
     }
 
     private var dictating = false
+    private var dictatedCapital = false
 
     /** Cierra lo que haya a medias sin tocarlo. */
     private fun settleHere() {
@@ -589,6 +615,7 @@ class InputLogic(
     companion object {
         private const val CONTEXT = 64
         private const val CLOSING = ".,;:!?)"
+        private const val OPENING = "([{¿¡«“‘\"'/@#-_"
         private const val DOUBLE_SPACE_MS = 700L
         private val DOMAINS = "com es org net eu info gob edu io app cat gal eus pt br uk mx ar co cl pe tv".split(' ').toSet()
     }

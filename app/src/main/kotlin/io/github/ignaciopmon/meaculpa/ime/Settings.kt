@@ -97,6 +97,11 @@ class Settings(context: Context) {
     companion object {
         /** Emojis recientes, separados por espacios. */
         const val EMOJI = "emoji"
+        /** Emoticonos recientes, uno por línea. */
+        const val KAOMOJI = "kaomoji"
+        /** Emojis con tono o persona elegidos: el emoji y su variante, por parejas. */
+        const val EMOJI_CHOSEN = "emojiChosen"
+        val EMOJI_KEYS = setOf(EMOJI, KAOMOJI, EMOJI_CHOSEN)
         val LANGUAGES = listOf("es", "en", "pt")
         const val MIN_HEIGHT = 80
         const val MAX_HEIGHT = 130
