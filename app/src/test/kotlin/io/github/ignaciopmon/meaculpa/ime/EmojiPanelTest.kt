@@ -10,6 +10,7 @@ import android.view.MotionEvent
 import android.view.View
 import android.view.ViewGroup
 import android.view.inputmethod.EditorInfo
+import android.widget.FrameLayout
 import android.widget.TextView
 import io.github.ignaciopmon.meaculpa.core.FakeField
 import io.github.ignaciopmon.meaculpa.core.FieldTraits
@@ -290,6 +291,17 @@ class EmojiPanelTest : KeyboardController.Host, Desk {
         assertEquals("🙇🏾", field.text)
         tap(bow)
         assertEquals("🙇🏾🙇🏾", field.text)
+    }
+
+    /** Con el tamaño de pantalla cambiado en los ajustes de Android, la densidad deja de ser redonda. */
+    @Test @Config(qualifiers = "es-w411dp-h891dp-port-374dpi") fun `los tonos caben tambien en un teclado estrecho`() {
+        for (width in (240 * d).toInt()..(285 * d).toInt() step 3) {
+            activity.setContentView(FrameLayout(activity).apply { (deck.parent as ViewGroup).removeView(deck); addView(deck, FrameLayout.LayoutParams(width, -2)) })
+            open()
+            named("Personas").performClick(); settle()
+            tap(cell(0, 0), 700)
+            assertEquals("a $width", "", field.text)
+        }
     }
 
     @Test fun `en privado el tono elegido se escribe pero no se guarda`() {

@@ -119,11 +119,15 @@ class MeaCulpaService : InputMethodService(), KeyboardController.Host, StripView
 
     private fun restyle() {
         setInputView(onCreateInputView())
-        if (isInputViewShown) resume()
+        if (isInputViewShown) {
+            resume()
+            chip.offer()
+        }
     }
 
     /** Vuelve a prepararlo todo sin salir de lo que se estaba escribiendo. */
     private fun resume() {
+        dictation.stop()
         controller.settingsChanged(target.position)
         if (translation != null) typeInBar()
     }
@@ -133,6 +137,8 @@ class MeaCulpaService : InputMethodService(), KeyboardController.Host, StripView
         painted = palette
         dictation.stop()
         endEmojiSearch()
+        // El panel abierto se despide: si no, seguiría pendiente del portapapeles o del cursor.
+        this.deck?.panel = null
         panels.clear()
         val deck = KeyboardDeck(this, palette)
         this.deck = deck
@@ -219,6 +225,8 @@ class MeaCulpaService : InputMethodService(), KeyboardController.Host, StripView
 
     override fun onStartInput(info: EditorInfo, restarting: Boolean) {
         super.onStartInput(info, restarting)
+        // Lo oído ya está en el campo, o se ha ido con el mensaje enviado: no hay que volver a escribirlo.
+        if (restarting) dictation.leave()
         target.attach(info)
     }
 
@@ -240,12 +248,14 @@ class MeaCulpaService : InputMethodService(), KeyboardController.Host, StripView
         controller.start(traits(info), target.position, landscape, firstPage(info), EditorTarget.action(info))
         translation?.let { it.reattach(); typeInBar() }
         clips.look()
+        if (!restarting) chip.leaveOthers()
         chip.offer()
         dictation.resume()
     }
 
     override fun onFinishInputView(finishingInput: Boolean) {
-        dictation.stop()
+        // Lo oído ya está en el campo. Si la app lo acaba de enviar, escribirlo otra vez lo devolvería.
+        dictation.leave()
         endTranslation()
         show(Place.KEYS)
         stage?.resizing = false
@@ -283,7 +293,8 @@ class MeaCulpaService : InputMethodService(), KeyboardController.Host, StripView
         (deck?.panel as? EditPanel)?.refresh()
         if (!isInputViewShown) return
         if (foreign) {
-            dictation.leave()
+            // Con el traductor, lo oído está en su barra: ahí se queda, sin que lo siguiente lo sustituya.
+            if (translation == null) dictation.leave() else dictation.stop()
             endEmojiSearch()
         }
         val open = translation
@@ -393,7 +404,7 @@ class MeaCulpaService : InputMethodService(), KeyboardController.Host, StripView
         // Los idiomas bajados están cifrados hasta el primer desbloqueo.
         if (!getSystemService(UserManager::class.java).isUserUnlocked) return say(getString(R.string.translate_locked))
         val opened = Interpreter(target, Translator.of(this), settings, { Triple(editor, target.position, target.hasSelection()) }) {
-            if (translation == null && isInputViewShown) controller.cursorMoved(target.position, false)
+            if (translation == null && emojiSearch == null && isInputViewShown) controller.cursorMoved(target.position, false)
         }
         translation = opened
         opened.listener = object : Interpreter.Listener {
@@ -402,7 +413,11 @@ class MeaCulpaService : InputMethodService(), KeyboardController.Host, StripView
                 if (emojiSearch != null) return
                 deck?.keys?.enterAction = if (opened.field.text.isBlank()) EditorTarget.action(editor) else EnterAction.DONE
             }
-            override fun onFieldMoved() { if (emojiSearch == null) controller.cursorMoved(opened.field.cursor, false) }
+            override fun onFieldMoved() {
+                if (emojiSearch != null) return
+                dictation.leave()
+                controller.cursorMoved(opened.field.cursor, false)
+            }
             override fun onLanguages() = typeInBar()
             override fun onClosed() = endTranslation()
         }
@@ -413,7 +428,7 @@ class MeaCulpaService : InputMethodService(), KeyboardController.Host, StripView
 
     private fun showBar(opened: Interpreter) {
         deck?.bar = TranslateBar(this, this, opened) { panel -> if (panel == null) show(Place.KEYS) else deck?.panel = panel }
-            .also { it.onTouched = ::onStripTouched }
+            .also { it.onTouched = { dictation.stop(); onStripTouched() } }
     }
 
     /** Lo que se teclea va a la barra, y de ahí sale traducido hacia la app. */
@@ -426,12 +441,16 @@ class MeaCulpaService : InputMethodService(), KeyboardController.Host, StripView
 
     private fun endTranslation(write: Boolean = true) {
         val closed = translation ?: return
+        // Si mientras acababa se ha abierto el buscador de emojis, ese sitio, las teclas y el dictado son suyos.
+        if (emojiSearch == null) dictation.leave()
         translation = null
         closed.listener = null
         closed.finish(write)
         if (deck?.panel is LanguagePanel) show(Place.KEYS)
-        deck?.bar = null
-        controller.redirect(null, target.position)
+        if (emojiSearch == null) {
+            deck?.bar = null
+            controller.redirect(null, target.position)
+        }
         dressStrip()
     }
 
@@ -440,12 +459,15 @@ class MeaCulpaService : InputMethodService(), KeyboardController.Host, StripView
         show(Place.KEYS)
         val bar = EmojiSearchBar(this, this, object : EmojiSearchBar.Listener {
             override fun onFound(emoji: String) = (translation?.field ?: target).commit(emoji)
-            override fun onClearSearch() { emojiSearch?.let { controller.redirect(it.field) } }
-            override fun onCloseSearch() = show(Place.EMOJI)
+            override fun onClearSearch() {
+                dictation.leave()
+                emojiSearch?.let { controller.redirect(it.field, learn = false) }
+            }
+            override fun onCloseSearch() { onStripTouched(); show(Place.EMOJI) }
         })
         emojiSearch = bar
         deck?.bar = bar
-        controller.redirect(bar.field)
+        controller.redirect(bar.field, learn = false)
         deck?.keys?.enterAction = EnterAction.SEARCH
     }
 

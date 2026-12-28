@@ -51,6 +51,8 @@ class KeyboardController(
     private var knownBlames = 0
     private var apology = 0
     private var lastStart: Start? = null
+    /** Lo que cuesta creer en cada letra por lo que se va escribiendo. */
+    private var odds: FloatArray? = null
     private val onBrainChange = {
         // Menos toques que antes: se ha pulsado "Olvidar mis pulgares".
         if (profile.stats.taps < knownTaps) {
@@ -63,7 +65,7 @@ class KeyboardController(
         rebuildDecoder()
     }
 
-    private class Start(val traits: FieldTraits, val landscape: Boolean, val action: EnterAction)
+    private class Start(val traits: FieldTraits, val landscape: Boolean, val page: Page, val action: EnterAction)
 
     var view: KeyboardView? = null
         set(value) {
@@ -99,7 +101,7 @@ class KeyboardController(
 
     fun start(traits: FieldTraits, cursor: Int, landscape: Boolean, firstPage: Page, action: EnterAction) {
         logic.abandon()
-        lastStart = Start(traits, landscape, action)
+        lastStart = Start(traits, landscape, firstPage, action)
         brain.ensurePersonal()
         profile = brain.profile(landscape)
         // El entrenamiento, con sus teclas a todo lo ancho, puede haberlo pasado a otra medida.
@@ -139,18 +141,21 @@ class KeyboardController(
     fun settingsChanged(cursor: Int) {
         val last = lastStart ?: return
         start(last.traits, cursor, last.landscape, page, last.action)
+        lastStart = last
     }
 
     /**
      * Lo que se teclea pasa a escribirse en [field] en vez de en la app; con null, vuelve a la app,
      * con el cursor en [cursor]. Sin [known], está en un idioma que el teclado no conoce: ni sugiere,
-     * ni corrige, ni aprende.
+     * ni corrige, ni aprende. Sin [learn], lo que se escribe no se guarda.
      */
-    fun redirect(field: LocalField?, cursor: Int = 0, known: Boolean = true) {
+    fun redirect(field: LocalField?, cursor: Int = 0, known: Boolean = true, learn: Boolean = true) {
         logic.finish()
         target.to = field ?: app
         val last = lastStart
         if (field == null) {
+            // Para buscar un emoji desde un campo de números se han sacado las letras.
+            if (last?.page == Page.NUMBERS) page = Page.NUMBERS
             if (last != null) settingsChanged(cursor)
             return
         }
@@ -158,7 +163,7 @@ class KeyboardController(
             FieldTraits(
                 suggest = known && (settings.suggest || settings.correct),
                 correct = known && settings.correct,
-                learn = known && last?.traits?.learn != false && !settings.incognito,
+                learn = learn && known && last?.traits?.learn != false && !settings.incognito,
             ),
             field.cursor,
         )
@@ -190,7 +195,11 @@ class KeyboardController(
     private fun show(animate: Boolean) {
         geometry = if (page == Page.LETTERS) lettersGeometry else geometryOf(layouts.getValue(page))
         view?.setGeometry(geometry, animate)
+        lean()
     }
+
+    /** Fuera de las letras, esas casillas son otras teclas: ahí manda solo el dedo. */
+    private fun lean() { view?.odds = odds.takeIf { page == Page.LETTERS } }
 
     private fun rebuildDecoder() {
         // El decodificador usa siempre tu puntería real, aunque las teclas no se muevan.
@@ -295,7 +304,8 @@ class KeyboardController(
     override fun onSuggestions(suggestions: Suggestions) {
         strip?.suggestions = if (settings.suggest) suggestions else Suggestions.NONE
         // Lo que se va escribiendo ayuda a leer el dedo solo cuando ya se le está ayudando con lo aprendido.
-        view?.odds = if (settings.adapt) suggestions.odds else null
+        odds = if (settings.adapt) suggestions.odds else null
+        lean()
     }
 
     override fun onLearned(blames: List<Blame>) {

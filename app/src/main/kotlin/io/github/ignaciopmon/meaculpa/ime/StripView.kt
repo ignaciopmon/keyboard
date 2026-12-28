@@ -166,16 +166,23 @@ class StripView(context: Context, palette: Palette) : View(context) {
     private fun chips(canvas: Canvas, cy: Float, side: Float) {
         val p = painter.palette
         val gap = 8f * density
-        val size = 14.5f * density
-        val room = (width - 2 * side - gap * (chips.size + 1)) / chips.size
+        val full = 14.5f * density
         val extra = 42f * density
-        val widths = chips.map { min(room, painter.measure(it.text, size, painter.medium) + extra) }
+        val needs = chips.map { painter.measure(it.text, full, painter.medium) + extra }
+        // Lo que le sobra a la corta es para la larga: «No proponer «casa»» no puede perder justo la palabra.
+        var free = width - 2 * side - gap * (chips.size + 1)
+        val widths = FloatArray(chips.size)
+        needs.indices.sortedBy(needs::get).forEachIndexed { n, i ->
+            widths[i] = min(needs[i], free / (chips.size - n))
+            free -= widths[i]
+        }
         var x = (width - widths.sum() - gap * (chips.size - 1)) / 2
         chips.forEachIndexed { i, chip ->
             val w = widths[i]
             items += Item(x, x + w, run = chip.run)
             painter.bubble(canvas, RectF(x, cy - 17 * density, x + w, cy + 17 * density), 9 * density, if (isPressed(x)) p.keyPressed else p.key, false)
             painter.icon(canvas, chip.icon, x + 18 * density, cy, 19f * density, p.text)
+            val size = full * min(1f, max(0.8f, (w - extra) / (needs[i] - extra)))
             val label = painter.fit(chip.text, size, w - extra, painter.medium)
             painter.text(canvas, label, x + 30 * density + painter.measure(label, size, painter.medium) / 2, cy, size, p.text, painter.medium)
             x += w + gap
