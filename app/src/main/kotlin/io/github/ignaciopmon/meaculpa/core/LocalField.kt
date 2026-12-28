@@ -78,9 +78,11 @@ class LocalField(private val changed: (LocalField) -> Unit = {}) : TextTarget {
         repeat(kotlin.math.abs(by)) {
             cursor += if (by < 0) -Graphemes.last(text.substring(0, cursor)) else Graphemes.first(text.substring(cursor))
         }
+        // Quien escribe no se entera de que no se ha movido: su palabra sigue en curso.
+        if (cursor == from) return false
         composeStart = -1
-        if (cursor != from) notifyChange()
-        return cursor != from
+        notifyChange()
+        return true
     }
 }
 

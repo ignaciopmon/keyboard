@@ -21,10 +21,8 @@ class EditorTarget(
     private var cursor = -1
     private var selectionEnd = -1
     private var composeStart = -1
-    private val expected = ArrayDeque<Int>()
-    /** Principios de lo que se ha ido seleccionando hacia atrás desde [sweptEnd] y aún no ha avisado Android. */
-    private val swept = ArrayDeque<Int>()
-    private var sweptEnd = -1
+    /** Principio y final de lo seleccionado, iguales si es solo el cursor. */
+    private val expected = ArrayDeque<Pair<Int, Int>>()
 
     val position get() = cursor
 
@@ -39,41 +37,30 @@ class EditorTarget(
         selectionEnd = info.initialSelEnd
         composeStart = -1
         expected.clear()
-        swept.clear()
     }
 
     /** Devuelve true si el cursor lo ha movido otro. */
     fun observe(oldStart: Int, oldEnd: Int, start: Int, end: Int): Boolean {
         // Solo ha cambiado qué palabra está en curso, y aún faltan avisos nuestros por llegar.
         if (oldStart == start && oldEnd == end && expected.isNotEmpty()) return false
-        if (start == end) {
-            val i = expected.indexOf(start)
-            if (i >= 0) {
-                repeat(i + 1) { expected.removeFirst() }
-                return false
-            }
-            if (start == cursor && selectionEnd == cursor) return false
-        } else if (end == sweptEnd && start in swept) {
-            while (swept.removeFirst() != start) Unit
-            return false
-        } else if (start == cursor && end == selectionEnd) {
+        val i = expected.indexOf(start to end)
+        if (i >= 0) {
+            repeat(i + 1) { expected.removeFirst() }
             return false
         }
+        if (start == cursor && end == selectionEnd) return false
         expected.clear()
-        swept.clear()
         cursor = start
         selectionEnd = end
         composeStart = -1
         return true
     }
 
-    private fun moved(to: Int) {
-        // Con algo seleccionado de por medio, Android avisa otra vez aunque se vuelva al mismo sitio.
-        val again = hasSelection()
+    private fun moved(to: Int, end: Int = to) {
         cursor = if (to < 0) -1 else to
-        selectionEnd = cursor
+        selectionEnd = if (to < 0) -1 else end
         if (cursor < 0) return
-        if (again || expected.lastOrNull() != cursor) expected += cursor
+        if (expected.lastOrNull() != cursor to selectionEnd) expected += cursor to selectionEnd
         if (expected.size > 24) expected.removeFirst()
     }
 
@@ -118,15 +105,7 @@ class EditorTarget(
         val end = maxOf(cursor, selectionEnd)
         if (cursor < 0 || end < length || connection()?.setSelection(end - length, end) != true) return false
         composeStart = -1
-        if (length == 0) {
-            moved(end)
-            return true
-        }
-        cursor = end - length
-        selectionEnd = end
-        if (sweptEnd != end) swept.clear()
-        sweptEnd = end
-        swept += cursor
+        moved(end - length, end)
         return true
     }
 

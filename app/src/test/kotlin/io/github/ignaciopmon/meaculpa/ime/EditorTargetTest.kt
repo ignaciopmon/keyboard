@@ -32,6 +32,8 @@ import java.util.Random
 class EditorTargetTest {
     /** Campo que avisa de cada cambio con [lag] pulsaciones de retraso, como una app ocupada. */
     private class App(private val lag: Int, initial: String = "") : InputListener {
+        /** Como en Compose o en Chrome, avisa una vez por fotograma: lo que dura menos no se llega a saber. */
+        var lazy = false
         private class Update(val oldStart: Int, val oldEnd: Int, val start: Int, val end: Int, val key: Int)
 
         val text: Editable = Editable.Factory.getInstance().newEditable(initial).also { Selection.setSelection(it, it.length) }
@@ -59,8 +61,8 @@ class EditorTargetTest {
             logic.start(FieldTraits(), target.position)
         }
 
-        private fun report() {
-            if (depth > 0) return
+        private fun report(frame: Boolean = false) {
+            if (depth > 0 || lazy && !frame) return
             val now = listOf(Selection.getSelectionStart(text), Selection.getSelectionEnd(text),
                 BaseInputConnection.getComposingSpanStart(text), BaseInputConnection.getComposingSpanEnd(text))
             if (now != last) updates += Update(last[0], last[1], now[0], now[1], keys)
@@ -83,9 +85,9 @@ class EditorTargetTest {
         }
 
         /** Algo que no es una tecla, pero que también le da tiempo a la app a avisar. */
-        fun step() { keys++; deliver() }
+        fun step() { report(frame = true); keys++; deliver() }
 
-        fun tapAt(position: Int) { Selection.setSelection(text, position); report(); deliver(all = true) }
+        fun tapAt(from: Int, to: Int = from) { Selection.setSelection(text, from, to); report(frame = true); deliver(all = true) }
 
         override fun onSuggestions(suggestions: Suggestions) = Unit
         override fun onLearned(blames: List<Blame>) = Unit
@@ -146,6 +148,17 @@ class EditorTargetTest {
         app.deliver(all = true)
         app.tapAt(0)
         assertEquals("Xholas mundo ", app.type("X").text.toString())
+    }
+
+    @Test fun `lo que seleccionan los demas no se confunde con lo que se iba a borrar`() {
+        val app = App(0).type("uno dos tres")
+        app.lazy = true
+        app.logic.backspace(); app.step()
+        app.logic.sweep(1); app.logic.sweepDone(); app.step()
+        app.type("casa"); app.step()
+        app.tapAt(8, 12)
+        assertTrue("no se ha enterado de la selección", app.target.hasSelection())
+        assertEquals("uno dos x", app.type("x").text.toString())
     }
 
     @Test fun `el cursor salta los emojis enteros`() {

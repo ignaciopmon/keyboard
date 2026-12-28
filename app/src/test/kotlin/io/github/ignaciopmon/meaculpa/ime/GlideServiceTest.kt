@@ -229,6 +229,35 @@ class GlideServiceTest {
         }
     }
 
+    @Test fun `cualquier cambio con palabras cogidas desde borrar las suelta`() {
+        for ((name, change) in listOf<Pair<String, () -> Unit>>(
+            "la app reinicia el campo" to { connect(restarting = true); service.onStartInputView(info, true) },
+            "esconder y volver" to { service.onFinishInputView(false); pass(20); service.onStartInputView(info, false) },
+            "un ajuste" to { service.settings.popups = !service.settings.popups },
+            "traductor" to { service.run(Shortcut.TRANSLATE); pass(20); service.run(Shortcut.TRANSLATE) },
+        )) {
+            focus(PLAIN, clear = true)
+            fingers.slide("hola"); fingers.slide("mundo"); pass(50)
+            fingers.press(fingers.at("<")); fingers.move(fingers.at("<", -0.8f)); pass(50)
+            change(); pass(50)
+            fingers.lift(); pass(50)
+            assertEquals("$name: se queda seleccionado", Selection.getSelectionEnd(text), Selection.getSelectionStart(text))
+            fingers.tap(" y"); pass(50)
+            assertEquals(name, "Hola mundo y", text.toString())
+        }
+    }
+
+    @Test fun `con el dedo puesto al pasar a una contrasena tampoco se desliza`() {
+        fingers.press(fingers.at("h"))
+        info = EditorInfo().apply { inputType = InputType.TYPE_CLASS_TEXT or InputType.TYPE_TEXT_VARIATION_PASSWORD; initialSelStart = 0; initialSelEnd = 0 }
+        connect(restarting = false)
+        service.onStartInputView(info, false)
+        for (id in listOf("o", "l", "a")) fingers.move(fingers.at(id))
+        fingers.lift(); pass(50)
+        assertTrue("$text", text.length <= 1)
+        assertEquals(0, engine.created)
+    }
+
     @Test fun `con el lector de verdad`() {
         GlideEngine.current = GlideEngine()
         fun slide(phrase: String) = phrase.split(' ').forEach { fingers.slide(it) }

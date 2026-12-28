@@ -232,6 +232,14 @@ class TranslateServiceTest {
         assertEquals("Hello", box.text.toString())
     }
 
+    @Test fun `mover el cursor donde ya no hay mas no repite la palabra`() {
+        translate()
+        type("hola")
+        service.moveCursor(1)
+        type("s")
+        assertEquals("Holas", field.text)
+    }
+
     @Test fun `los emojis y lo pegado van a la barra`() {
         translate()
         type("hola")

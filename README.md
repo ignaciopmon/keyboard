@@ -20,7 +20,7 @@ Las palabras y correcciones que ha apuntado se pueden ver y quitar en la app («
 
 ### Cuánto mejora
 
-`BenchTest` simula a cinco personas que teclean frases reales (apartadas, no usadas para entrenar nada) con distintas maneras de fallar. En español, una vez aprendido:
+`BenchTest` simula a cinco personas que teclean frases reales (400, apartadas, no usadas para entrenar nada) con distintas maneras de fallar. En español, una vez aprendido:
 
 | De la versión 1.1 a la 2.0 | letras mal leídas | palabras mal al final |
 |---|---|---|

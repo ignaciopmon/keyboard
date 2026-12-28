@@ -169,6 +169,21 @@ class GlideUiTest : KeyboardController.Host {
         expect("Casa a casa")
     }
 
+    @Test fun `ni en la primera letra de la palabra siguiente`() {
+        fun slip() { fingers.press(fingers.at("e")); fingers.move(fingers.at("e", -0.6f, 0.4f)); fingers.lift(); fingers.pass(60) }
+        fingers.tap("casa "); slip(); fingers.tap("n, "); slip()
+        expect("Casa en, e")
+        // Sin prisas, eso mismo es un trazo corto.
+        fingers.pass(1500); slip()
+        expect("Casa en, e es")
+    }
+
+    @Test fun `el pulgar que resbala en la barra tambien pone el espacio`() {
+        fingers.tap("la")
+        for (dx in listOf(0.5f, -0.6f)) { fingers.press(fingers.at(" ")); fingers.move(fingers.at(" ", dx)); fingers.lift(); fingers.pass(60); fingers.tap("y") }
+        expect("La y y")
+    }
+
     @Test fun `deslizando no sale el globo ni las variantes`() {
         fingers.press(fingers.at("c"))
         fingers.move(fingers.at("a"))
