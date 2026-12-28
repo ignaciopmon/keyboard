@@ -20,14 +20,14 @@ Las palabras y correcciones que ha apuntado se pueden ver y quitar en la app («
 
 ### Cuánto mejora
 
-`BenchTest` simula a cinco personas que teclean frases reales (apartadas, no usadas para entrenar nada) con distintas maneras de fallar. En español, una vez aprendido:
+`BenchTest` simula a cinco personas que teclean frases reales (400, apartadas, no usadas para entrenar nada) con distintas maneras de fallar. En español, una vez aprendido:
 
 | De la versión 1.1 a la 2.0 | letras mal leídas | palabras mal al final |
 |---|---|---|
-| Dos pulgares, cae bajo y hacia dentro | 5,9 % → 2,1 % | 8,2 % → 3,2 % |
-| Una mano | 7,0 % → 3,3 % | 11,2 % → 5,6 % |
-| Cambia de postura a menudo | 6,6 % → 2,4 % | 9,0 % → 3,8 % |
-| No mira ni corrige | 7,9 % → 2,8 % | 12,4 % → 6,0 % |
+| Dos pulgares, cae bajo y hacia dentro | 5,9 % → 2,3 % | 8,2 % → 3,8 % |
+| Una mano | 7,0 % → 3,1 % | 11,2 % → 5,0 % |
+| Cambia de postura a menudo | 6,6 % → 2,3 % | 9,0 % → 4,0 % |
+| No mira ni corrige | 7,9 % → 2,8 % | 12,4 % → 5,3 % |
 | Con mucho cuidado | 0,5 % → 0,2 % | 1,2 % → 0,5 % |
 
 Son dedos simulados: sirven para comparar versiones, no para prometer una cifra en tu móvil.

@@ -124,6 +124,8 @@ class KeyboardView(context: Context, palette: Palette) : View(context) {
         var repeats = 0
         var dragFrom = 0f
         var dragging = false
+        /** Ha llegado a mover el cursor. */
+        var moved = false
         var done = false
         var action: Runnable? = null
         /** Lo más que se ha alejado de donde bajó, en anchos de tecla. */
@@ -379,10 +381,6 @@ class KeyboardView(context: Context, palette: Palette) : View(context) {
     }
 
     private fun cancelAll() {
-        if (presses.values.any { it.swept >= 0 && !it.done }) {
-            listener?.onSweep(0)
-            listener?.onSweepDone()
-        }
         dropGlide()
         presses.values.forEach { it.action?.let(::removeCallbacks) }
         presses.clear()
@@ -523,6 +521,7 @@ class KeyboardView(context: Context, palette: Palette) : View(context) {
                 val steps = ((px - press.dragFrom) / (9f * density)).toInt()
                 if (steps != 0) {
                     press.dragFrom += steps * 9f * density
+                    press.moved = true
                     if (vibrate) performHapticFeedback(HapticFeedbackConstants.CLOCK_TICK)
                     listener?.onMoveCursor(steps)
                 }
@@ -566,7 +565,7 @@ class KeyboardView(context: Context, palette: Palette) : View(context) {
         trail.clear()
         trail.add(press.x, press.y, 0)
         trailStart = at
-        // En mitad de una palabra tecleada, un dedo que resbala no puede pasar por un trazo corto.
+        // Tecleando seguido, también al empezar palabra, un dedo que resbala no puede pasar por un trazo corto.
         press.reach = if (press.key.kind == KeyKind.BACKSPACE) Float.MAX_VALUE else if (at - lastLetterAt < TYPING_MS) GLIDE_FROM_TYPING else GLIDE_FROM
     }
 
@@ -591,7 +590,8 @@ class KeyboardView(context: Context, palette: Palette) : View(context) {
 
     /** Sigue el dedo [i] de [event], con los puntos que Android ha juntado desde el último aviso. */
     private fun trace(press: Press, event: MotionEvent, i: Int) {
-        if (press.done) return
+        // El campo puede haber cambiado a una contraseña con el dedo ya puesto.
+        if (press.done || !press.gliding && !glides) return
         for (h in 0 until event.historySize) trace(press, event.getHistoricalX(i, h), event.getHistoricalY(i, h), event.getHistoricalEventTime(h))
         trace(press, event.getX(i), event.getY(i), event.eventTime)
     }
@@ -653,7 +653,12 @@ class KeyboardView(context: Context, palette: Palette) : View(context) {
 
     /** Tira lo que se esté deslizando: se ha cambiado de campo o se va el teclado. */
     fun dropGlide() {
-        for (press in presses.values) if (press.swept >= 0) press.done = true
+        for (press in presses.values) if (press.swept >= 0 && !press.done) {
+            press.done = true
+            // Si lo cogido se quedara seleccionado, la siguiente letra se lo llevaría.
+            listener?.onSweep(0)
+            listener?.onSweepDone()
+        }
         val press = tracer?.takeIf { it.gliding } ?: return
         press.done = true
         stopTracing()
@@ -706,9 +711,9 @@ class KeyboardView(context: Context, palette: Palette) : View(context) {
     private fun commit(press: Press) {
         press.action?.let(::removeCallbacks)
         press.done = true
-        if (press.dragging) return
+        if (press.moved) return
         val key = press.key
-        lastLetterAt = if (key.char!!.isLetter()) SystemClock.uptimeMillis() else NEVER
+        if (key.char!!.isLetter()) lastLetterAt = SystemClock.uptimeMillis()
         lastShiftAt = NEVER // Bloquear mayúsculas son dos pulsaciones seguidas, sin letras en medio.
         if (presses.values.any { it.key.kind == KeyKind.SHIFT && !it.done }) shiftHeldTyped = true
         val chosen = press.popup?.get(press.selected)
