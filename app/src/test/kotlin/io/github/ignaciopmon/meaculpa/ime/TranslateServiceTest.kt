@@ -52,6 +52,8 @@ class TranslateServiceTest {
         var actions = 0
         /** La ventana ya no es la que manda: Android tira lo que se le mande. */
         var dead = false
+        /** No avisa de dónde está el cursor, ni al empezar ni después. */
+        var mute = false
         private var depth = 0
         private var last = state()
         private val updates = ArrayDeque<Pair<List<Int>, List<Int>>>()
@@ -76,7 +78,7 @@ class TranslateServiceTest {
         fun report() {
             if (depth > 0) return
             val now = state()
-            if (now != last) updates += last to now
+            if (now != last && !mute) updates += last to now
             last = now
         }
 
@@ -368,6 +370,20 @@ class TranslateServiceTest {
         assertEquals("", box.composing)
     }
 
+    @Test fun `si la ultima traduccion falla queda lo tecleado, no un trozo`() {
+        translator.instant = false
+        translate()
+        type("hola")
+        answer(); answer()
+        type(" mundo")
+        assertEquals("Hello", box.text.toString())
+        translator.broken = true
+        hide()
+        while (translator.waiting.isNotEmpty()) answer()
+        assertEquals("Hola mundo", box.text.toString())
+        assertEquals("", box.composing)
+    }
+
     @Test fun `una traduccion que llega tarde no toca otra app`() {
         translator.instant = false
         translate()
@@ -460,7 +476,7 @@ class TranslateServiceTest {
     }
 
     private fun restart() {
-        val end = Selection.getSelectionStart(box.text)
+        val end = if (box.mute) -1 else Selection.getSelectionStart(box.text)
         BaseInputConnection.removeComposingSpans(box.text)
         box.info = EditorInfo().apply { inputType = box.info.inputType; imeOptions = box.info.imeOptions; initialSelStart = end; initialSelEnd = end }
         method.restartInput(box.connection, box.info)
@@ -478,6 +494,15 @@ class TranslateServiceTest {
         assertEquals("Hello world", box.text.toString())
         type("|")
         assertEquals("Hello world", box.text.toString())
+    }
+
+    @Test fun `la app reinicia el campo sin decir donde esta el cursor`() {
+        translate()
+        type("hola")
+        box.mute = true
+        restart()
+        type(" mundo")
+        assertEquals("nada repetido", "hello world", box.text.toString().lowercase())
     }
 
     @Test fun `la app olvida que el texto era provisional`() {

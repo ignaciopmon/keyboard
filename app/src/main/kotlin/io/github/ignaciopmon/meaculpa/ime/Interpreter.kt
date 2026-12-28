@@ -232,8 +232,8 @@ class Interpreter(
      */
     fun reattach() {
         if (shown.isEmpty()) return
-        if (app.textBefore(shown.length) != shown) return forget()
-        app.recompose(shown.length)
+        // Si no se puede volver a marcar como provisional, lo siguiente saldría detrás, repetido.
+        if (app.textBefore(shown.length) != shown || !app.recompose(shown.length)) forget()
     }
 
     // --- Idiomas --------------------------------------------------------------------------------------
@@ -375,7 +375,8 @@ class Interpreter(
     private fun replaceLater(written: String, phrases: List<String>, done: List<String?>, here: Any?) {
         if (done.size < phrases.size) return translate(phrases[done.size]) { replaceLater(written, phrases, done + it, here) }
         translator.rest()
-        if (done.all { it == null } || place() != here || app.textBefore(written.length) != written || !app.recompose(written.length)) return
+        // Sin ninguna traducción vuelve lo tecleado: lo que se ve puede ser solo el adelanto de un trozo.
+        if (place() != here || app.textBefore(written.length) != written || !app.recompose(written.length)) return
         app.commit(written.takeWhile { it == ' ' } + phrases.mapIndexed { i, raw -> done[i] ?: raw.trim() }.joinToString(" "))
         onLate()
     }
