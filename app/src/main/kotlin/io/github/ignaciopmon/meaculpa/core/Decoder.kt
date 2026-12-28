@@ -1,7 +1,45 @@
 package io.github.ignaciopmon.meaculpa.core
 
 /** Un diccionario activo y lo que se descuenta a sus palabras (Zipf × 100). */
-class Source(val dictionary: Dictionary, val penalty: Int = 0)
+class Source(val dictionary: Dictionary, val penalty: Int = 0, val personal: Boolean = false)
+
+/**
+ * Qué idioma se está usando. Cada palabra terminada inclina un poco la balanza, así que al
+ * cambiar de idioma las correcciones cambian con él en unas pocas palabras.
+ */
+class LanguageMix(private val dictionaries: List<Dictionary>) {
+    private val share = DoubleArray(dictionaries.size) { if (it == 0) 1.0 else 0.25 }
+
+    init { normalize() }
+
+    fun penalty(index: Int): Int = (100 * Math.log10(share.max() / share[index])).toInt()
+
+    fun sources() = dictionaries.mapIndexed { i, d -> Source(d, penalty(i)) }
+
+    /** Devuelve true si ha cambiado algo. */
+    fun saw(word: String): Boolean {
+        if (dictionaries.size < 2) return false
+        val evidence = DoubleArray(share.size) { i ->
+            val f = dictionaries[i].frequency(word)
+            if (f < 0) 0.0 else share[i] * Math.pow(10.0, f / 100.0)
+        }
+        val total = evidence.sum()
+        if (total == 0.0) return false
+        for (i in share.indices) share[i] = maxOf(FLOOR, share[i] + RATE * (evidence[i] / total - share[i]))
+        normalize()
+        return true
+    }
+
+    private fun normalize() {
+        val sum = share.sum()
+        for (i in share.indices) share[i] /= sum
+    }
+
+    private companion object {
+        const val RATE = 0.12
+        const val FLOOR = 0.08
+    }
+}
 
 class Suggestions(val typed: String, val words: List<String>, val correction: String?) {
     companion object {
@@ -104,7 +142,11 @@ class Decoder(
         val known = sources.mapNotNull { s ->
             s.dictionary.frequency(lower).takeIf { it >= 0 }?.minus(s.penalty)
         }.maxOrNull()
-        val spelled = sources.firstNotNullOfOrNull { it.dictionary.spelling(lower) }
+        // Con dos idiomas manda el que más la usa: "world" no es un apellido por estar en español
+        // con mayúscula. Las palabras propias no cuentan: quizá se escribieron en mayúsculas.
+        val spelled = sources.filter { !it.personal && it.dictionary.frequency(lower) >= 0 }
+            .maxByOrNull { it.dictionary.frequency(lower) - it.penalty }?.dictionary?.spelling(lower)
+        val accented = lower.any { Letters.base(it) != it }
 
         // Lo que costaría que la palabra fuera justo lo tecleado.
         val literal = typed.indices.sumOf { i -> literalCost(costs[i], typed[i]).toDouble() }.toFloat()
@@ -114,11 +156,14 @@ class Decoder(
             // Una palabra que existe solo se cambia por su versión con tilde o, si algún toque
             // cayó justo en la frontera entre dos teclas, por otra muchísimo más corriente.
             known != null -> best.word.takeIf {
+                // Una tilde puesta a mano no se quita, y a una palabra que existe no se le comen letras.
+                if (accented || letters(it) != letters(lower)) return@takeIf false
                 val margin = if (Letters.fold(it) == Letters.fold(lower)) ACCENT_MARGIN else KNOWN_MARGIN
                 it.lowercase() != lower && best.score + margin < literal + rarity(known)
             } ?: spelled?.takeIf { it != lower }
             // Mejor dejar en paz las abreviaturas ("ubi", "xq") y los alargamientos ("holaaa").
-            isShorthand(lower, best.word) || isStretched(lower) -> null
+            // Tampoco las comillas simples ("'hola'") ni los posesivos.
+            isShorthand(lower, best.word) || isStretched(lower) || '\'' in lower -> null
             best.score + MARGIN < literal + rarity(unknownFrequency(typed.length)) -> best.word
             else -> null
         }?.let { Letters.matchCase(it, typed) }?.takeIf { it != typed }
@@ -132,6 +177,8 @@ class Decoder(
         }
         return Suggestions(typed, words.toList(), correction)
     }
+
+    private fun letters(word: String) = word.count { it != '\'' }
 
     private fun isShorthand(typed: String, word: String) =
         typed.length < 3 && Letters.fold(word) != Letters.fold(typed) || typed.length == 3 && word.length != 3

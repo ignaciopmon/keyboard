@@ -23,6 +23,7 @@ import io.github.ignaciopmon.meaculpa.core.Tap
 import io.github.ignaciopmon.meaculpa.ime.Brain
 import io.github.ignaciopmon.meaculpa.ime.KeyboardView
 import io.github.ignaciopmon.meaculpa.ime.Palettes
+import io.github.ignaciopmon.meaculpa.ime.Profile
 import kotlin.math.abs
 
 /**
@@ -33,6 +34,7 @@ class TrainingActivity : Activity() {
     private class Sample(val key: Key, val x: Float, val y: Float)
 
     private lateinit var brain: Brain
+    private lateinit var profile: Profile
     private lateinit var ui: Ui
     private lateinit var letters: KeyLayout
     private lateinit var keyboard: KeyboardView
@@ -52,6 +54,7 @@ class TrainingActivity : Activity() {
     override fun onCreate(state: Bundle?) {
         super.onCreate(state)
         brain = Brain.get(this)
+        profile = brain.profile(Ui.isLandscape(this))
         val settings = brain.settings
         val palette = Palettes.of(this, settings.theme, settings.wallpaper)
         ui = Ui(this, palette)
@@ -91,7 +94,7 @@ class TrainingActivity : Activity() {
         samples.clear()
         buttons.removeAllViews()
         note.text = getString(R.string.training_intro)
-        geometry = brain.portrait.geometry(letters)
+        geometry = profile.geometry(letters)
         keyboard.visibility = View.VISIBLE
         keyboard.setGeometry(geometry!!, false)
         nextPhrase()
@@ -123,9 +126,9 @@ class TrainingActivity : Activity() {
             note.text = getString(R.string.training_far, "«${key.label.ifEmpty { "␣" }}»")
             return
         }
-        val profile = brain.portrait
         samples += Sample(key, x, y)
         profile.model.learn(key, x, y, 1f)
+        profile.dirty = true
         val hit = geometry!!.hitTest(x, y)
         val rescued = hit === key && Geometry(letters).hitTest(x, y) !== key
         profile.stats.learned(rescued)
@@ -147,9 +150,9 @@ class TrainingActivity : Activity() {
         waiting = true
         note.text = if (missed == 0) getString(R.string.training_perfect)
         else resources.getQuantityString(R.plurals.training_missed, missed, missed)
-        geometry = brain.portrait.geometry(letters)
+        geometry = profile.geometry(letters)
         keyboard.setGeometry(geometry!!, true)
-        brain.learned(brain.portrait)
+        brain.learned(profile)
         keyboard.postDelayed({
             if (++index < phrases.size) nextPhrase() else showResult()
         }, 1500)

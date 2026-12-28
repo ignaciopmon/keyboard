@@ -1,9 +1,12 @@
 package io.github.ignaciopmon.meaculpa.ime
 
+import android.content.ComponentName
 import android.content.Intent
+import android.content.SharedPreferences
 import android.content.res.Configuration
 import android.inputmethodservice.InputMethodService
 import android.os.Build
+import android.os.UserManager
 import android.text.InputType
 import android.view.View
 import android.view.WindowInsets
@@ -23,14 +26,21 @@ class MeaCulpaService : InputMethodService(), KeyboardController.Host, EmojiView
     private var emoji: EmojiView? = null
     private var look = ""
 
+    /** Los ajustes se prueban en la misma pantalla en la que se cambian: se aplican al momento. */
+    private val onSetting = SharedPreferences.OnSharedPreferenceChangeListener { _, name ->
+        if (name != Settings.EMOJI && isInputViewShown) controller.settingsChanged(target.position)
+    }
+
     override fun onCreate() {
         super.onCreate()
         brain = Brain.get(this)
         target = EditorTarget({ currentInputConnection }, ::sendDownUpKeyEvents)
         controller = KeyboardController(this, brain, target, this)
+        brain.settings.prefs.registerOnSharedPreferenceChangeListener(onSetting)
     }
 
     override fun onDestroy() {
+        brain.settings.prefs.unregisterOnSharedPreferenceChangeListener(onSetting)
         controller.dispose()
         super.onDestroy()
     }
@@ -48,6 +58,12 @@ class MeaCulpaService : InputMethodService(), KeyboardController.Host, EmojiView
         controller.view = keys
         paintNavigationBar(palette)
         return object : FrameLayout(this) {
+            // Si se crea con la ventana ya abierta (otro tema), nadie le dice cuánto mide la barra.
+            override fun onAttachedToWindow() {
+                super.onAttachedToWindow()
+                requestApplyInsets()
+            }
+
             // El panel de emojis ocupa justo el sitio del teclado para que nada salte.
             override fun onMeasure(widthSpec: Int, heightSpec: Int) {
                 keys.measure(widthSpec, heightSpec)
@@ -84,11 +100,16 @@ class MeaCulpaService : InputMethodService(), KeyboardController.Host, EmojiView
         }
     }
 
+    override fun onStartInput(info: EditorInfo, restarting: Boolean) {
+        super.onStartInput(info, restarting)
+        target.attach(info)
+    }
+
     override fun onStartInputView(info: EditorInfo, restarting: Boolean) {
         super.onStartInputView(info, restarting)
         if (look != currentLook()) setInputView(onCreateInputView())
         onLetters()
-        target.attach(info)
+        emoji?.remembers = !EditorTarget.isPassword(info) && !EditorTarget.isIncognito(info)
         val landscape = resources.configuration.orientation == Configuration.ORIENTATION_LANDSCAPE
         controller.start(traits(info), target.position, landscape, firstPage(info), EditorTarget.action(info))
     }
@@ -123,7 +144,9 @@ class MeaCulpaService : InputMethodService(), KeyboardController.Host, EmojiView
 
     override fun onUpdateSelection(oldStart: Int, oldEnd: Int, start: Int, end: Int, composingStart: Int, composingEnd: Int) {
         super.onUpdateSelection(oldStart, oldEnd, start, end, composingStart, composingEnd)
-        if (isInputViewShown && target.observe(start, end)) controller.cursorMoved(start, start != end)
+        // Con el teclado escondido también hay que saber por dónde va el cursor.
+        val foreign = target.observe(oldStart, oldEnd, start, end)
+        if (foreign && isInputViewShown) controller.cursorMoved(start, start != end)
     }
 
     /** En horizontal también se ve la app: nada de editor a pantalla completa. */
@@ -132,8 +155,15 @@ class MeaCulpaService : InputMethodService(), KeyboardController.Host, EmojiView
     // --- Lo que pide el teclado -------------------------------------------------------------------
 
     override fun openSettings() {
+        // Antes del primer desbloqueo la app todavía no se puede abrir.
+        if (!getSystemService(UserManager::class.java).isUserUnlocked) return
         requestHideSelf(0)
-        startActivity(Intent(this, MainActivity::class.java).addFlags(Intent.FLAG_ACTIVITY_NEW_TASK))
+        // Igual que desde el icono: si la app ya está abierta, vuelve a ella en vez de duplicarla.
+        startActivity(
+            Intent.makeMainActivity(ComponentName(this, MainActivity::class.java)).addFlags(
+                Intent.FLAG_ACTIVITY_NEW_TASK or Intent.FLAG_ACTIVITY_CLEAR_TOP or Intent.FLAG_ACTIVITY_SINGLE_TOP,
+            ),
+        )
     }
 
     override fun openEmoji() {

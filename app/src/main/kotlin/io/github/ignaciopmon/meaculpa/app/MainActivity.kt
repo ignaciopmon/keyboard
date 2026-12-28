@@ -27,6 +27,7 @@ import io.github.ignaciopmon.meaculpa.core.Layouts
 import io.github.ignaciopmon.meaculpa.core.Page
 import io.github.ignaciopmon.meaculpa.ime.Brain
 import io.github.ignaciopmon.meaculpa.ime.Palettes
+import io.github.ignaciopmon.meaculpa.ime.Profile
 import io.github.ignaciopmon.meaculpa.ime.Settings
 import io.github.ignaciopmon.meaculpa.ime.Theme
 import java.text.NumberFormat
@@ -35,6 +36,7 @@ import kotlin.math.abs
 
 class MainActivity : Activity() {
     private lateinit var brain: Brain
+    private lateinit var profile: Profile
     private lateinit var ui: Ui
     private val layout = Layouts.of(Page.LETTERS, false)
 
@@ -52,6 +54,7 @@ class MainActivity : Activity() {
     override fun onCreate(state: Bundle?) {
         super.onCreate(state)
         brain = Brain.get(this)
+        profile = brain.profile(Ui.isLandscape(this))
         val palette = Palettes.of(this, brain.settings.theme, brain.settings.wallpaper)
         ui = Ui(this, palette)
         val content = build()
@@ -62,13 +65,16 @@ class MainActivity : Activity() {
                 addView(content, FrameLayout.LayoutParams(MATCH_PARENT, WRAP_CONTENT, Gravity.CENTER_HORIZONTAL))
             })
         }
-        setContentView(scroll)
-        Ui.edgeToEdge(this, scroll, palette)
+        // El hueco del teclado se le quita al marco: así la lista se encoge y enseña el campo en uso.
+        val frame = FrameLayout(this).apply { addView(scroll) }
+        setContentView(frame)
+        Ui.edgeToEdge(this, frame, palette)
     }
 
     override fun onStart() {
         super.onStart()
         brain.observe(refresh)
+        brain.ensurePersonal()
         showLearned()
     }
 
@@ -195,15 +201,14 @@ class MainActivity : Activity() {
 
     /** Las teclas en un punto de la historia; entre dos momentos guardados se interpola. */
     private fun at(progress: Int): Geometry {
-        val history = brain.portrait.history
-        val moments = listOf(Geometry(layout)) + history.map { Geometry(layout, it.model.fit(layout)) } + brain.portrait.geometry(layout)
+        val history = profile.history
+        val moments = listOf(Geometry(layout)) + history.map { Geometry(layout, it.model.fit(layout)) } + profile.geometry(layout)
         val where = progress / 1000f * (moments.size - 1)
         val i = where.toInt().coerceAtMost(moments.size - 2)
         return moments[i].lerp(moments[i + 1], where - i)
     }
 
     private fun showLearned() = with(ui) {
-        val profile = brain.portrait
         val stats = profile.stats
         map.learned = stats.taps > 0
         map.show(profile.geometry(layout))
@@ -219,7 +224,9 @@ class MainActivity : Activity() {
         listOf(stats.taps to R.string.stats_taps, stats.blames to R.string.stats_blames, stats.rescued to R.string.stats_rescued).forEach { (n, label) ->
             numbers.addView(column().apply {
                 setPadding(dp(4), 0, dp(8), 0)
-                add(text(format.format(n), 28f, if (label == R.string.stats_blames) palette.blame else palette.text, medium = true))
+                val shown = format.format(n)
+                val size = if (shown.length > 6) 20f else if (shown.length > 5) 24f else 28f
+                add(text(shown, size, if (label == R.string.stats_blames) palette.blame else palette.text, medium = true).apply { maxLines = 1 })
                 add(text(getString(label), 13f, palette.muted))
             }, LinearLayout.LayoutParams(0, WRAP_CONTENT, 1f))
         }
@@ -235,11 +242,12 @@ class MainActivity : Activity() {
 
     private fun describe(key: Key): String {
         val shown = name(key.char ?: ' ').replaceFirstChar { it.uppercaseChar() } + ":"
-        if (brain.portrait.model.stats[key.id] == null) return getString(R.string.map_key_unknown, shown)
-        val fit = brain.portrait.geometry(layout).fits[layout.keys.indexOf(key)]
+        if (profile.model.stats[key.id] == null) return getString(R.string.map_key_unknown, shown)
+        val fit = profile.geometry(layout).fits[layout.keys.indexOf(key)]
         val screen = resources.displayMetrics
         val x = fit.dx * screen.widthPixels / 10f / screen.xdpi * 25.4f
-        val y = fit.dy * 55f * screen.density * brain.settings.height / 100f / screen.ydpi * 25.4f
+        val row = if (Ui.isLandscape(this)) 40f else 55f
+        val y = fit.dy * row * screen.density * brain.settings.height / 100f / screen.ydpi * 25.4f
         fun mm(v: Float) = "%.1f".format(SPANISH, abs(v))
         val parts = listOfNotNull(
             if (abs(x) < 0.25f) null else getString(if (x < 0) R.string.map_left else R.string.map_right, mm(x)),

@@ -235,4 +235,175 @@ class KeyboardUiTest : KeyboardController.Host {
         assertEquals("a7", field.text)
         picture("fila-numeros")
     }
+
+    private fun down(vararg points: Pair<Int, Pair<Float, Float>>) =
+        event(if (points.size == 1) MotionEvent.ACTION_DOWN else MotionEvent.ACTION_POINTER_DOWN or ((points.size - 1) shl MotionEvent.ACTION_POINTER_INDEX_SHIFT), *points)
+
+    /** El primer dedo de [points] se levanta; queda el segundo, que se levanta después. */
+    private fun upBoth(first: Pair<Int, Pair<Float, Float>>, second: Pair<Int, Pair<Float, Float>>) {
+        event(MotionEvent.ACTION_POINTER_UP, first, second)
+        event(MotionEvent.ACTION_UP, second)
+        pass(80)
+    }
+
+    @Test fun `al mantener pulsado sale siempre la primera variante`() {
+        for (key in view.painter.keys.map { it.key }.filter { it.alternates.isNotEmpty() }) {
+            field.text = ""; field.cursor = 0
+            start()
+            val p = at(key.id)
+            event(MotionEvent.ACTION_DOWN, 0 to p); pass(400); event(MotionEvent.ACTION_UP, 0 to p); pass(50)
+            assertEquals(key.id, key.alternates.first(), field.text)
+        }
+    }
+
+    @Test fun `los dos pulgares tambien al cambiar de pagina`() {
+        press(at("page")); press(at("5")); press(at("€"))
+        val space = at("space"); val y = at("6")
+        down(0 to space); down(0 to space, 1 to y); upBoth(0 to space, 1 to y)
+        assertEquals("5€ y", field.text)
+        val page = at("page"); val q = at("q")
+        down(0 to page); down(0 to page, 1 to q); upBoth(0 to page, 1 to q)
+        assertEquals("5€ y1", field.text)
+    }
+
+    @Test fun `elegir sugerencia con la ultima letra aun pulsada`() {
+        type("murciel")
+        val word = view.suggestions.words[0]
+        val x = view.width / 2f to 20f * activity.resources.displayMetrics.density
+        val a = at("a")
+        view.draw(Canvas(Bitmap.createBitmap(view.width, view.height, Bitmap.Config.ARGB_8888)))
+        val shown = view.suggestions.correction ?: view.suggestions.typed
+        down(0 to a); down(0 to a, 1 to x)
+        event(MotionEvent.ACTION_POINTER_UP or (1 shl MotionEvent.ACTION_POINTER_INDEX_SHIFT), 0 to a, 1 to x)
+        event(MotionEvent.ACTION_UP, 0 to a); pass(80)
+        assertEquals("$shown ", field.text)
+        assertNotNull(word)
+    }
+
+    @Test fun `corregir sin ensenar sugerencias`() {
+        brain.settings.suggest = false
+        start()
+        type("manana")
+        assertTrue(view.suggestions.words.isEmpty())
+        type(" ")
+        assertEquals("mañana ", field.text)
+        brain.settings.suggest = true
+    }
+
+    @Test fun `los ajustes se aplican con el teclado abierto`() {
+        type("mana")
+        brain.settings.correct = false
+        controller.settingsChanged(field.cursor)
+        type("na ")
+        assertEquals("manana ", field.text)
+        brain.settings.correct = true
+    }
+
+    @Test fun `olvidar devuelve las teclas a su sitio al momento`() {
+        repeat(4) { type("la lluvia en sevilla es una maravilla ", dx = 0.2f) }
+        pass(600)
+        fun edge() = android.graphics.RectF().also { r -> view.painter.keys.first { it.key.id == "l" }.path.computeBounds(r, true) }.right
+        val learned = edge()
+        brain.forget()
+        pass(600)
+        assertTrue(edge() < learned - 2f)
+        type("ya ")
+        assertTrue(brain.portrait.stats.taps < 5)
+    }
+
+    @Test fun `el margen de la barra de navegacion agranda el teclado`() {
+        val before = view.height
+        val row = view.painter.unitY
+        view.bottomInset = 126
+        pass(50)
+        assertEquals(before + 126, view.height)
+        assertEquals(row, view.painter.unitY, 0.5f)
+    }
+
+    // --- Emojis --------------------------------------------------------------------------------------
+
+    private class Picked : EmojiView.Listener {
+        val emojis = ArrayList<String>()
+        var erased = 0
+        override fun onEmoji(emoji: String) { emojis += emoji }
+        override fun onBackspace(repeating: Boolean) { erased++ }
+        override fun onLetters() = Unit
+    }
+
+    private fun panel(picked: Picked): EmojiView {
+        val panel = EmojiView(activity, Palettes.of(activity, Theme.LIGHT, false), brain.settings)
+        panel.listener = picked
+        activity.setContentView(panel, android.view.ViewGroup.LayoutParams(-1, 700))
+        val deadline = System.currentTimeMillis() + 10_000
+        while (!panel.isReady && System.currentTimeMillis() < deadline) { Thread.sleep(20); pass(1) }
+        panel.open()
+        return panel
+    }
+
+    private fun EmojiView.touch(action: Int, vararg points: Pair<Float, Float>) {
+        val now = SystemClock.uptimeMillis()
+        val properties = points.indices.map { i -> MotionEvent.PointerProperties().also { it.id = i } }.toTypedArray()
+        val coords = points.map { p -> MotionEvent.PointerCoords().also { it.x = p.first; it.y = p.second } }.toTypedArray()
+        val e = MotionEvent.obtain(now, now, action, points.size, properties, coords, 0, 0, 1f, 1f, 0, 0, 0, 0)
+        dispatchTouchEvent(e); e.recycle()
+    }
+
+    @Test fun `panel de emojis deprisa, con dos dedos y manteniendo`() {
+        brain.settings.prefs.edit().remove(Settings.EMOJI).commit()
+        val picked = Picked()
+        val panel = panel(picked)
+        val a = 60f to 80f; val b = 180f to 80f
+        repeat(4) { panel.touch(MotionEvent.ACTION_DOWN, a); pass(50); panel.touch(MotionEvent.ACTION_UP, a); pass(60) }
+        assertEquals(4, picked.emojis.size)
+        panel.touch(MotionEvent.ACTION_DOWN, a); pass(900); panel.touch(MotionEvent.ACTION_UP, a); pass(60)
+        assertEquals(5, picked.emojis.size)
+        panel.touch(MotionEvent.ACTION_DOWN, a); pass(40)
+        panel.touch(MotionEvent.ACTION_POINTER_DOWN or (1 shl MotionEvent.ACTION_POINTER_INDEX_SHIFT), a, b); pass(40)
+        panel.touch(MotionEvent.ACTION_POINTER_UP, a, b); pass(20)
+        panel.touch(MotionEvent.ACTION_POINTER_UP or (1 shl MotionEvent.ACTION_POINTER_INDEX_SHIFT), a, b); pass(20)
+        panel.touch(MotionEvent.ACTION_UP, a); pass(60)
+        assertEquals(7, picked.emojis.size)
+        assertTrue(picked.emojis[5] != picked.emojis[6])
+        // Borrar se detiene al levantar el dedo.
+        val delete = panel.width - 40f to panel.height - 40f
+        panel.touch(MotionEvent.ACTION_DOWN, delete); pass(1000); panel.touch(MotionEvent.ACTION_UP, delete)
+        val erased = picked.erased
+        assertTrue(erased > 5)
+        pass(500)
+        assertEquals(erased, picked.erased)
+        assertTrue(brain.settings.prefs.getString(Settings.EMOJI, "")!!.isNotEmpty())
+        brain.clearPersonal()
+        assertEquals("", brain.settings.prefs.getString(Settings.EMOJI, ""))
+        panel.remembers = false
+        panel.touch(MotionEvent.ACTION_DOWN, a); pass(50); panel.touch(MotionEvent.ACTION_UP, a); pass(60)
+        assertEquals("", brain.settings.prefs.getString(Settings.EMOJI, ""))
+    }
+
+    @Test fun `frenar la lista de emojis no escribe nada`() {
+        val picked = Picked()
+        val panel = panel(picked)
+        panel.touch(MotionEvent.ACTION_DOWN, 200f to 500f)
+        for (i in 1..6) { pass(10); panel.touch(MotionEvent.ACTION_MOVE, 200f to 500f - 60f * i) }
+        panel.touch(MotionEvent.ACTION_UP, 200f to 140f)
+        pass(48)
+        panel.touch(MotionEvent.ACTION_DOWN, 200f to 300f); pass(40); panel.touch(MotionEvent.ACTION_UP, 200f to 300f)
+        pass(100)
+        assertTrue(picked.emojis.toString(), picked.emojis.isEmpty())
+        panel.touch(MotionEvent.ACTION_DOWN, 200f to 300f); pass(40); panel.touch(MotionEvent.ACTION_UP, 200f to 300f)
+        assertEquals(1, picked.emojis.size)
+    }
+
+    // --- Lo que se guarda ----------------------------------------------------------------------------
+
+    @Test fun `una palabra desconocida solo se guarda si se repite`() {
+        val file = brain.personalFile
+        brain.keepWord("Nekane"); brain.keepWord("iPhono"); brain.keepWord("iPhono")
+        val deadline = System.currentTimeMillis() + 5_000
+        while (!file.exists() && System.currentTimeMillis() < deadline) Thread.sleep(20)
+        Thread.sleep(100)
+        val saved = file.readText()
+        assertTrue(saved, "iPhono" in saved)
+        assertTrue(saved, "ekane" !in saved)
+        assertEquals(1, brain.personalCount)
+    }
 }

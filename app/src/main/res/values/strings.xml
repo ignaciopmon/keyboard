@@ -16,8 +16,8 @@
         <item>Culpa mía: ahí querías %2$s, no %1$s.</item>
         <item>Fallo mío, no tuyo. Recoloco %2$s.</item>
         <item>Mea culpa. Leí %1$s y era %2$s.</item>
-        <item>Tu dedo iba bien: %2$s estaba mal puesta.</item>
-        <item>Perdona, tomo nota de %2$s.</item>
+        <item>Tu dedo iba bien: %2$s no estaba en su sitio.</item>
+        <item>Perdona, me apunto %2$s.</item>
     </string-array>
 
     <string name="setup_title">Dos pasos y a escribir</string>
@@ -74,11 +74,11 @@
     <string name="opt_vibrate">Vibrar al pulsar</string>
 
     <string name="section_privacy">Lo que guarda</string>
-    <string name="privacy_text">De tus toques solo guarda medias y recuentos por tecla, nunca el texto. También apunta las palabras que repites y no están en el diccionario (%1$d ahora). No aprende en contraseñas ni en modo incógnito.</string>
+    <string name="privacy_text">De tus toques solo guarda medias y recuentos por tecla, nunca el texto. También apunta las palabras que repites y no están en el diccionario (%1$d ahora) y tus emojis recientes. No aprende en contraseñas ni en modo incógnito.</string>
     <string name="forget_touch">Olvidar mis pulgares</string>
     <string name="forget_words">Olvidar mis palabras</string>
     <string name="forget_touch_ask">Las teclas volverán a su forma de fábrica y se perderá lo aprendido.</string>
-    <string name="forget_words_ask">Se borrarán las palabras que has enseñado al teclado.</string>
+    <string name="forget_words_ask">Se borrarán las palabras que has enseñado al teclado y tus emojis recientes.</string>
     <string name="forget">Olvidar</string>
     <string name="cancel">Cancelar</string>
 

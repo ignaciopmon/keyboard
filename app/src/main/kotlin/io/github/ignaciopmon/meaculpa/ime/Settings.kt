@@ -50,6 +50,8 @@ class Settings(context: Context) {
     }
 
     companion object {
+        /** Emojis recientes, separados por espacios. */
+        const val EMOJI = "emoji"
         val LANGUAGES = listOf("es", "en", "pt")
         const val MIN_HEIGHT = 80
         const val MAX_HEIGHT = 130

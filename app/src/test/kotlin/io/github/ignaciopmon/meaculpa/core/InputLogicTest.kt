@@ -148,9 +148,13 @@ class InputLogicTest {
         s.type("a")
         assertEquals("a", s.field.text)
         for (emoji in listOf("😀", "👨‍👩‍👧", "🇪🇸", "👍🏽", "❤️", "é", "1️⃣")) {
-            assertEquals(emoji, emoji.length, InputLogic.lastGrapheme("a$emoji"))
+            assertEquals(emoji, emoji.length, Graphemes.last("a$emoji"))
         }
-        assertEquals("🇫🇷".length, InputLogic.lastGrapheme("🇪🇸🇫🇷"))
+        assertEquals("🇫🇷".length, Graphemes.last("🇪🇸🇫🇷"))
+        for (emoji in listOf("😀", "👨‍👩‍👧", "🇪🇸", "👍🏽", "❤️", "é", "1️⃣")) {
+            assertEquals(emoji, emoji.length, Graphemes.first("${emoji}a"))
+        }
+        assertEquals("🇪🇸".length, Graphemes.first("🇪🇸🇫🇷"))
     }
 
     @Test fun `en incognito no aprende nada`() {
@@ -161,5 +165,151 @@ class InputLogicTest {
         assertTrue(s.model.stats.isEmpty())
         assertEquals(0, s.stats.taps)
         assertFalse(s.kept.isNotEmpty())
+    }
+
+    // --- Fallos encontrados en la revisión ---------------------------------------------------
+
+    @Test fun `girar el movil a media palabra no la borra`() {
+        val s = Session()
+        s.type("vamos a la pla")
+        s.logic.start(FieldTraits(), s.field.cursor)
+        s.type("ya ")
+        assertEquals("vamos a la playa ", s.field.text)
+        s.type("hola")
+        s.logic.start(FieldTraits(), s.field.cursor)
+        assertEquals("vamos a la playa hola ", s.type(" ").field.text)
+    }
+
+    @Test fun `no toca direcciones ni usuarios`() {
+        for (text in listOf("juan@gmail.com ", "www.renfe.com ", "marca.com, ", "@luciag ", "ana_ruizz ", "https://t.me/pablog ")) {
+            val s = Session()
+            assertEquals(text, s.type(text).field.text)
+            assertEquals(text, s.type("<" + text.last()).field.text)
+            assertTrue(s.kept.toString(), s.kept.none { it in listOf("com", "luciag", "ruizz", "pablog", "gmail") })
+        }
+        val s = Session()
+        s.type("yo@gmai")
+        s.logic.pick("gmail")
+        assertEquals("yo@gmail.com ", s.type(".com ").field.text)
+    }
+
+    @Test fun `una tilde puesta a mano se queda`() {
+        for (text in listOf("un té ", "ayer entré en casa ", "que me dé las llaves ", "tardé una hora ")) {
+            assertEquals(text, Session().type(text).field.text)
+        }
+    }
+
+    @Test fun `con dos idiomas no pone mayusculas del otro`() {
+        assertEquals("the world is wide ", Session(listOf("es", "en")).type("the world is wide ").field.text)
+        assertEquals("you cook with salt ", Session(listOf("es", "en")).type("you cook with salt ").field.text)
+        assertEquals("fui na loja ", Session(listOf("es", "pt")).type("fui na loja ").field.text)
+        assertEquals("vivo en Barcelona con Miguel ", Session(listOf("es", "pt")).type("vivo en barcelona con miguel ").field.text)
+    }
+
+    @Test fun `el idioma que se usa inclina la balanza`() {
+        val s = Session(listOf("es", "en"))
+        assertEquals(0, s.mix.penalty(0))
+        s.type("we should have been there yesterday because they were waiting ")
+        assertEquals(0, s.mix.penalty(1))
+        assertTrue(s.mix.penalty(0) > 30)
+        s.type("bueno pues entonces nos vemos mañana cuando quieras vale ")
+        assertEquals(0, s.mix.penalty(0))
+    }
+
+    @Test fun `arreglar una palabra anterior no duplica el espacio`() {
+        for ((before, after) in listOf("ola mundo" to "hola mundo", "bamos, chicos" to "vamos, chicos")) {
+            val s = Session(text = before)
+            val at = before.indexOfFirst { !it.isLetter() }
+            s.field.cursor = at
+            s.logic.cursorMoved(at, false)
+            s.logic.pick(after.takeWhile { it.isLetter() })
+            assertEquals(after, s.field.text)
+        }
+    }
+
+    @Test fun `no se come comillas ni letras`() {
+        assertEquals("dile a 'pepe' que ", Session().type("dile a 'pepe' que ").field.text)
+        assertEquals("tengo lag ", Session(listOf("es", "en")).type("tengo lag ").field.text)
+        assertEquals("el dev de la app ", Session(listOf("es", "en")).type("el dev de la app ").field.text)
+    }
+
+    @Test fun `lo que sustituye a una seleccion tambien se corrige`() {
+        val s = Session(text = "adios")
+        s.field.cursor = 0; s.field.selectionEnd = 5
+        s.logic.cursorMoved(0, true)
+        assertEquals("mañana voy ", s.type("manana voy ").field.text)
+    }
+
+    @Test fun `el atajo del doble espacio no culpa a nadie`() {
+        val s = Session()
+        s.type("hola")
+        s.logic.type(" ", Tap(7.2f, 3.5f, "space"), 10_000)
+        s.logic.type(" ", Tap(7.2f, 3.5f, "space"), 10_200)
+        s.type("y")
+        assertEquals("hola. y", s.field.text)
+        assertTrue(s.blames.isEmpty())
+    }
+
+    @Test fun `dos letras cambiadas de orden no son mala punteria`() {
+        val s = Session()
+        for ((c, dx) in listOf('p' to 0f, 'r' to 0.2f, 'e' to 0.2f, 'o' to 0f)) s.miss(c, dx)
+        s.type(" y")
+        assertEquals("pero y", s.field.text)
+        assertTrue(s.blames.map { "${it.typed}${it.meant}" }.toString(), s.blames.isEmpty())
+    }
+
+    @Test fun `si la culpa era de la autocorreccion se retira`() {
+        val s = Session()
+        // "pili" con las íes algo a la derecha: la corrección cree que era "poli".
+        s.type("p"); s.miss('i', 0.35f); s.type("li v")
+        if (s.blames.isEmpty()) return
+        val asumidas = s.stats.blames
+        s.type("<<<<<ili")
+        assertTrue(s.stats.blames < asumidas)
+    }
+
+    /** Quien pulsa siempre desviado y cambia de idea no está señalando una errata. */
+    @Test fun `cambiar de idea con los pulgares desviados tampoco es culpa del teclado`() {
+        val random = java.util.Random(5)
+        fun Session.thumbs(text: String) = apply {
+            for (c in text) {
+                if (c == '<') { logic.backspace(); continue }
+                val key = LETTERS.keyFor(c)!!
+                press((key.cx + (if (key.cx < 5) 0.20 else -0.22) + random.nextGaussian() * 0.18).toFloat(), (key.cy + 0.18 + random.nextGaussian() * 0.14).toFloat())
+            }
+        }
+        val s = Session()
+        s.logic.start(FieldTraits(correct = false), 0)
+        repeat(12) { s.thumbs("ellos vienen a casa con mucha gente y hablan de todo un poco ") }
+        s.blames.clear()
+        repeat(60) { s.thumbs("vienen< a casa<<da rato gracias<<<<<<<hola ") }
+        println("cambios de idea tomados por erratas: ${s.blames.size} de 180")
+        assertTrue("${s.blames.size}", s.blames.size < 18)
+    }
+
+    @Test fun `la barra no encoge por usarla`() {
+        val space = LETTERS.keyFor(' ')!!
+        val model = TouchModel()
+        repeat(200) { model.learn(space, space.cx, space.cy, 1f) }
+        val g = Geometry(LETTERS, model.fit(LETTERS))
+        assertEquals("space", g.hitTest(3.55f, 3.5f).id)
+        assertEquals("space", g.hitTest(7.45f, 3.5f).id)
+    }
+
+    @Test fun `mayusculas propias y diccionario partido en trozos`() {
+        val d = Dictionary.of(mapOf("iPhone" to 300, "DNI" to 300, "Nekane" to 300, "zorro" to 300, "ámbar" to 200, "amb" to 100))
+        assertEquals("iPhone", d.spelling("iphone"))
+        assertEquals("DNI", d.spelling("dni"))
+        assertEquals("Nekane", d.spelling("nekane"))
+        assertEquals(200, d.frequency("ámbar"))
+        assertEquals(6, d.size)
+        // El lector no puede depender de cómo lleguen los trozos.
+        val slow = object : java.io.FilterReader(java.io.StringReader("casa\t500\nCádiz\t400\nzoo\t300")) {
+            override fun read(b: CharArray, off: Int, len: Int) = super.read(b, off, minOf(3, len))
+        }
+        val read = Dictionary.read(slow)
+        assertEquals(listOf(500, 400, 300), listOf("casa", "cádiz", "zoo").map(read::frequency))
+        assertEquals("Cádiz", read.spelling("cádiz"))
+        assertEquals(110_043, dictionary("es").size)
     }
 }

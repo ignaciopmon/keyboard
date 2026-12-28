@@ -27,8 +27,11 @@ class EmojiView(context: Context, palette: Palette, private val settings: Settin
     var listener: Listener? = null
     private val painter = KeyboardPainter(context, palette)
     private val density = resources.displayMetrics.density
-    private var recents = settings.prefs.getString("emoji", "")!!.split(' ').filter { it.isNotEmpty() }
+    /** En contraseñas y campos privados no se apunta qué emojis se usan. */
+    var remembers = true
+    private var recents = saved()
     private var sections: List<List<String>> = emptyList()
+    val isReady get() = sections.isNotEmpty()
     private val scroller = OverScroller(context)
     private var scroll = 0f
     var bottomInset = 0
@@ -57,9 +60,12 @@ class EmojiView(context: Context, palette: Palette, private val settings: Settin
     fun open() {
         scroller.forceFinished(true)
         scroll = 0f
-        recents = settings.prefs.getString("emoji", "")!!.split(' ').filter { it.isNotEmpty() }
+        recents = saved()
+        isHapticFeedbackEnabled = settings.vibrate
         invalidate()
     }
+
+    private fun saved() = settings.prefs.getString(Settings.EMOJI, "")!!.split(' ').filter { it.isNotEmpty() }
 
     private fun all() = if (recents.isEmpty()) sections else listOf(recents) + sections
     private fun rows(section: List<String>) = (section.size + columns - 1) / columns
@@ -145,10 +151,16 @@ class EmojiView(context: Context, palette: Palette, private val settings: Settin
         }
     }
 
+    /** Toque que aún puede acabar en pulsación: ni se ha movido ni frenaba la lista. */
+    private var pending: Pair<Float, Float>? = null
+
     private val gestures = GestureDetector(context, object : GestureDetector.SimpleOnGestureListener() {
         override fun onDown(e: MotionEvent): Boolean {
+            val stopping = !scroller.isFinished && e.y <= viewport
             scroller.forceFinished(true)
+            pending = if (stopping) null else e.x to e.y
             if (e.y > viewport && e.x > width - 56f * density) {
+                pending = null
                 performHapticFeedback(HapticFeedbackConstants.KEYBOARD_TAP)
                 listener?.onBackspace(false)
                 erasing = true
@@ -157,9 +169,10 @@ class EmojiView(context: Context, palette: Palette, private val settings: Settin
             return true
         }
 
-        override fun onShowPress(e: MotionEvent) { pressedEmoji = emojiAt(e.x, e.y); invalidate() }
+        override fun onShowPress(e: MotionEvent) { if (pending != null) { pressedEmoji = emojiAt(e.x, e.y); invalidate() } }
 
         override fun onScroll(e1: MotionEvent?, e2: MotionEvent, dx: Float, dy: Float): Boolean {
+            pending = null
             if (erasing || (e1 != null && e1.y > viewport)) return true
             pressedEmoji = null
             scroll = (scroll + dy).coerceIn(0f, maxScroll())
@@ -175,43 +188,86 @@ class EmojiView(context: Context, palette: Palette, private val settings: Settin
         }
 
         override fun onSingleTapUp(e: MotionEvent): Boolean {
-            val side = 56f * density
-            if (e.y > viewport) {
-                if (e.x < side) listener?.onLetters()
-                else if (e.x < width - side) {
-                    val i = ((e.x - side) / ((width - 2 * side) / max(1, all().size))).toInt().coerceIn(0, max(0, all().size - 1))
-                    val to = min(sectionTop(i) - 6f * density, maxScroll())
-                    scroller.startScroll(0, scroll.toInt(), 0, (to - scroll).toInt(), 260)
-                    postInvalidateOnAnimation()
-                }
-                return true
-            }
-            emojiAt(e.x, e.y)?.let { (s, i) ->
-                val emoji = all()[s][i]
-                performHapticFeedback(HapticFeedbackConstants.KEYBOARD_TAP)
-                listener?.onEmoji(emoji)
-                remember(emoji)
-            }
+            tap()
             return true
         }
-    })
+    }).apply {
+        // Dos emojis seguidos no son una doble pulsación, y uno mantenido sigue siendo un emoji.
+        setOnDoubleTapListener(null)
+        setIsLongpressEnabled(false)
+    }
+
+    private fun tap() {
+        val (x, y) = pending ?: return
+        pending = null
+        val side = 56f * density
+        if (y > viewport) {
+            if (x < side) listener?.onLetters()
+            else if (x < width - side) {
+                val i = ((x - side) / ((width - 2 * side) / max(1, all().size))).toInt().coerceIn(0, max(0, all().size - 1))
+                val to = min(sectionTop(i) - 6f * density, maxScroll())
+                scroller.startScroll(0, scroll.toInt(), 0, (to - scroll).toInt(), 260)
+                postInvalidateOnAnimation()
+            }
+            return
+        }
+        emojiAt(x, y)?.let { (s, i) ->
+            val emoji = all()[s][i]
+            performHapticFeedback(HapticFeedbackConstants.KEYBOARD_TAP)
+            listener?.onEmoji(emoji)
+            if (remembers) remember(emoji)
+        }
+    }
 
     /** Se guarda ya, pero la lista no se reordena bajo el dedo hasta volver a abrir el panel. */
     private fun remember(emoji: String) {
-        val saved = settings.prefs.getString("emoji", "")!!.split(' ').filter { it.isNotEmpty() && it != emoji }
-        settings.prefs.edit().putString("emoji", (listOf(emoji) + saved).take(24).joinToString(" ")).apply()
+        settings.prefs.edit().putString(Settings.EMOJI, (listOf(emoji) + (saved() - emoji)).take(24).joinToString(" ")).apply()
     }
 
+    private var finger = -1
+    private var downAt = 0L
+
+    /** Se sigue solo el último dedo; al bajar el segundo, el primero ya ha elegido. */
     @SuppressLint("ClickableViewAccessibility")
     override fun onTouchEvent(event: MotionEvent): Boolean {
-        if (event.actionMasked == MotionEvent.ACTION_UP || event.actionMasked == MotionEvent.ACTION_CANCEL) {
-            removeCallbacks(erase)
-            erasing = false
-            pressedEmoji = null
-            invalidate()
+        val index = event.actionIndex
+        when (event.actionMasked) {
+            MotionEvent.ACTION_DOWN, MotionEvent.ACTION_POINTER_DOWN -> {
+                if (finger >= 0) {
+                    tap()
+                    feed(event, MotionEvent.ACTION_CANCEL, index)
+                    lift()
+                }
+                finger = event.getPointerId(index)
+                downAt = event.eventTime
+                feed(event, MotionEvent.ACTION_DOWN, index)
+            }
+            MotionEvent.ACTION_MOVE -> event.findPointerIndex(finger).let { if (it >= 0) feed(event, MotionEvent.ACTION_MOVE, it) }
+            MotionEvent.ACTION_UP, MotionEvent.ACTION_POINTER_UP -> if (event.getPointerId(index) == finger) {
+                feed(event, MotionEvent.ACTION_UP, index)
+                lift()
+            }
+            MotionEvent.ACTION_CANCEL -> {
+                feed(event, MotionEvent.ACTION_CANCEL, 0)
+                lift()
+            }
         }
-        gestures.onTouchEvent(event)
         return true
+    }
+
+    private fun feed(event: MotionEvent, action: Int, index: Int) {
+        val single = MotionEvent.obtain(downAt, event.eventTime, action, event.getX(index), event.getY(index), event.metaState)
+        gestures.onTouchEvent(single)
+        single.recycle()
+    }
+
+    private fun lift() {
+        finger = -1
+        pending = null
+        removeCallbacks(erase)
+        erasing = false
+        pressedEmoji = null
+        invalidate()
     }
 
     override fun onDetachedFromWindow() {

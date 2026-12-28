@@ -4,6 +4,7 @@ import android.text.InputType
 import android.view.KeyEvent
 import android.view.inputmethod.EditorInfo
 import android.view.inputmethod.InputConnection
+import io.github.ignaciopmon.meaculpa.core.Graphemes
 import io.github.ignaciopmon.meaculpa.core.TextTarget
 
 /**
@@ -24,7 +25,12 @@ class EditorTarget(
 
     val position get() = cursor
 
+    /**
+     * Empieza a escribir en otro campo. Al esconder y volver a mostrar el teclado, o al girar el
+     * móvil, Android repite el mismo [info] con la posición de cuando se abrió: ahí no se toca nada.
+     */
     fun attach(info: EditorInfo) {
+        if (info === this.info) return
         this.info = info
         cursor = info.initialSelStart
         selectionEnd = info.initialSelEnd
@@ -33,7 +39,9 @@ class EditorTarget(
     }
 
     /** Devuelve true si el cursor lo ha movido otro. */
-    fun observe(start: Int, end: Int): Boolean {
+    fun observe(oldStart: Int, oldEnd: Int, start: Int, end: Int): Boolean {
+        // Solo ha cambiado qué palabra está en curso, y aún faltan avisos nuestros por llegar.
+        if (oldStart == start && oldEnd == end && expected.isNotEmpty()) return false
         if (start == end) {
             val i = expected.indexOf(start)
             if (i >= 0) {
@@ -122,9 +130,16 @@ class EditorTarget(
         try { block() } finally { ic?.endBatchEdit() }
     }
 
+    /** Mueve el cursor [by] caracteres de los que se ven: un emoji se salta entero. */
     fun moveCursor(by: Int): Boolean {
         if (cursor < 0) return false
-        val room = if (by < 0) textBefore(-by).length else textAfter(by).length
+        var text = if (by < 0) textBefore(REACH) else textAfter(REACH)
+        var room = 0
+        repeat(kotlin.math.abs(by)) {
+            val n = if (by < 0) Graphemes.last(text) else Graphemes.first(text)
+            text = if (by < 0) text.dropLast(n) else text.drop(n)
+            room += n
+        }
         if (room == 0) return false
         val to = cursor + if (by < 0) -room else room
         connection()?.setSelection(to, to)
@@ -134,6 +149,8 @@ class EditorTarget(
     }
 
     companion object {
+        private const val REACH = 96
+
         fun action(info: EditorInfo?): EnterAction {
             val options = info?.imeOptions ?: return EnterAction.NEW_LINE
             if (options and EditorInfo.IME_FLAG_NO_ENTER_ACTION != 0) return EnterAction.NEW_LINE

@@ -93,7 +93,10 @@ class TouchModel {
             val my = ((s?.y ?: 0.0) + PRIOR_KEY * ry) / (n + PRIOR_KEY)
             KeyFit(
                 mx.toFloat(), my.toFloat(),
-                spread(n, s?.x, s?.xx, KeyFit.SIGMA_X), spread(n, s?.y, s?.yy, KeyFit.SIGMA_Y),
+                // La barra espaciadora no tiene "un" punto de contacto a lo ancho: su dispersión
+                // horizontal tampoco dice nada, y usarla encogería la barra por los lados.
+                if (key.learnsX) spread(n, s?.x, s?.xx, KeyFit.SIGMA_X) else KeyFit.SIGMA_X,
+                spread(n, s?.y, s?.yy, KeyFit.SIGMA_Y),
             )
         }
     }

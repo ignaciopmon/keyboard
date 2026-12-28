@@ -45,7 +45,7 @@ class FakeField(var text: String = "", var cursor: Int = text.length) : TextTarg
     override fun recompose(length: Int): Boolean { composeStart = cursor - length; composeEnd = cursor; return true }
     override fun deleteBefore(length: Int) { text = text.removeRange(cursor - length, cursor); cursor -= length }
     override fun textBefore(length: Int) = text.substring(0, cursor).takeLast(length)
-    override fun textAfter(length: Int) = text.substring(cursor).take(length)
+    override fun textAfter(length: Int) = text.substring(maxOf(cursor, selectionEnd)).take(length)
     override fun hasSelection() = selectionEnd > cursor
     override fun wantsCapital() = false
     override fun enter(): Boolean { if (multiline) commit("\n") else actions++; return multiline }
@@ -62,9 +62,9 @@ class Session(langs: List<String> = listOf("es"), text: String = "") : InputList
     val kept = ArrayList<String>()
     val rejected = HashSet<String>()
     var suggestions = Suggestions.NONE
-    private val sources = langs.map { Source(dictionary(it)) }
+    val mix = LanguageMix(langs.map(::dictionary))
     val memory = TypingMemory({ LETTERS }, model, stats)
-    val logic = InputLogic(field, memory, this) { Decoder(geometry, sources, rejected) }
+    val logic = InputLogic(field, memory, this) { Decoder(geometry, mix.sources(), rejected) }
     var clock = 0L
 
     init { logic.start(FieldTraits(), field.cursor) }
@@ -75,6 +75,7 @@ class Session(langs: List<String> = listOf("es"), text: String = "") : InputList
         geometry = Geometry(LETTERS, model.fit(LETTERS))
     }
     override fun onWordKept(word: String) { kept += word }
+    override fun onWordDone(word: String) { mix.saw(word) }
     override fun onCorrectionRejected(word: String) { rejected += word.lowercase() }
 
     fun press(x: Float, y: Float) {

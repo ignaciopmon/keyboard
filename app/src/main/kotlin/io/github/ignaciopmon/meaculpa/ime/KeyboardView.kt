@@ -61,9 +61,12 @@ class KeyboardView(context: Context, palette: Palette) : View(context) {
     var heightPercent = 100
         set(value) { if (field != value) { field = value; requestLayout() } }
 
-    /** Margen inferior para la barra de navegación. */
+    /**
+     * Margen inferior para la barra de navegación. Llega con la ventana ya medida, y en esa pasada
+     * el sistema no la deja crecer: hay que volver a pedirlo después o las teclas saldrían aplastadas.
+     */
     var bottomInset = 0
-        set(value) { if (field != value) { field = value; requestLayout() } }
+        set(value) { if (field != value) { field = value; requestLayout(); post { requestLayout() } } }
 
     private var message: String? = null
     private var messageUntil = 0L
@@ -82,6 +85,7 @@ class KeyboardView(context: Context, palette: Palette) : View(context) {
         var dragging = false
         var done = false
         var stripSlot = -1
+        var word: String? = null
         var action: Runnable? = null
     }
 
@@ -355,16 +359,25 @@ class KeyboardView(context: Context, palette: Palette) : View(context) {
     }
 
     private fun down(id: Int, px: Float, py: Float) {
-        val geometry = targetGeometry ?: return
-        if (showStrip && py < stripHeight - 3f * density) {
-            presses[id] = Press(null, 0f, 0f, px, py).apply {
-                stripSlot = if (px < gearWidth()) GEAR else ((px - gearWidth()) / ((width - gearWidth()) / 3f)).toInt().coerceIn(0, 2)
-            }
-            return
-        }
+        // La palabra que se ve bajo el dedo, antes de que la letra pendiente cambie la tira.
+        val inStrip = showStrip && py < stripHeight - 3f * density
+        val slot = if (px < gearWidth()) GEAR else ((px - gearWidth()) / ((width - gearWidth()) / 3f)).toInt().coerceIn(0, 2)
+        val word = slots.getOrNull(slot)
         // Al escribir deprisa el segundo pulgar baja antes de que suba el primero.
         for (other in presses.values) {
-            if (!other.done && (other.key?.kind == KeyKind.CHAR || other.key?.kind == KeyKind.SPACE)) commit(other)
+            if (other.done) continue
+            when (other.key?.kind) {
+                KeyKind.CHAR, KeyKind.SPACE -> commit(other)
+                KeyKind.PAGE -> {
+                    other.done = true
+                    listener?.onKey(other.key)
+                }
+                else -> Unit
+            }
+        }
+        if (inStrip) {
+            presses[id] = Press(null, 0f, 0f, px, py).also { it.stripSlot = slot; it.word = word }
+            return
         }
         val x = painter.toUnitX(px)
         val y = painter.toUnitY(py)
@@ -374,7 +387,8 @@ class KeyboardView(context: Context, palette: Palette) : View(context) {
             it(x, y)
             return
         }
-        val key = geometry.hitTest(x, y)
+        // Después de lo anterior: el espacio pendiente puede haber devuelto el teclado a las letras.
+        val key = (targetGeometry ?: return).hitTest(x, y)
         val press = Press(key, x, y, px, py)
         presses[id] = press
         if (vibrate) performHapticFeedback(HapticFeedbackConstants.KEYBOARD_TAP)
@@ -435,16 +449,15 @@ class KeyboardView(context: Context, palette: Palette) : View(context) {
         if (key.alternates.isEmpty()) return
         val options = if (shift == Shift.OFF) key.alternates else key.alternates.map(::upper).distinct()
         val cell = cellWidth(options.size)
-        val wanted = painter.toPxX(key.cx) - cell / 2
-        val left = min(max(wanted, 6 * density), width - cell * options.size - 6 * density)
-        press.popup = options
-        press.popupLeft = left
-        press.selected = ((press.px - left) / cell).toInt().coerceIn(0, options.size - 1)
-        // Pegado al borde derecho la lista crece hacia la izquierda: la primera opción queda bajo el dedo.
-        if (left < wanted - 1f) {
-            press.popup = options.reversed()
-            press.selected = ((painter.toPxX(key.cx) - left) / cell).toInt().coerceIn(0, options.size - 1)
-        }
+        val total = cell * options.size
+        val edge = 6 * density
+        val cx = painter.toPxX(key.cx)
+        // La primera opción queda siempre bajo el dedo; si no caben hacia la derecha, la lista
+        // crece hacia la izquierda.
+        val reversed = cx - cell / 2 + total > width - edge
+        press.popup = if (reversed) options.reversed() else options
+        press.popupLeft = if (reversed) max(edge, min(cx + cell / 2, width - edge) - total) else max(cx - cell / 2, edge)
+        press.selected = if (reversed) options.size - 1 else 0
         press.dragFrom = press.px - (press.popupLeft + cell * (press.selected + 0.5f))
         if (vibrate) performHapticFeedback(HapticFeedbackConstants.LONG_PRESS)
     }
@@ -478,7 +491,7 @@ class KeyboardView(context: Context, palette: Palette) : View(context) {
         if (key == null) {
             press.done = true
             if (py > stripHeight * 1.8f) return
-            if (press.stripSlot == GEAR) listener?.onSettings() else slots[press.stripSlot]?.let { listener?.onPick(it) }
+            if (press.stripSlot == GEAR) listener?.onSettings() else press.word?.let { listener?.onPick(it) }
             return
         }
         when (key.kind) {

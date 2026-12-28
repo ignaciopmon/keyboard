@@ -47,7 +47,20 @@ class KeyboardController(
     private var knownTaps = 0
     private var knownBlames = 0
     private var apology = 0
-    private val onBrainChange = { rebuildDecoder() }
+    private var lastStart: Start? = null
+    private val onBrainChange = {
+        // Menos toques que antes: se ha pulsado "Olvidar mis pulgares".
+        if (profile.stats.taps < knownTaps) {
+            logic.forgetTouches()
+            knownTaps = profile.stats.taps
+            knownBlames = profile.stats.blames
+            lettersGeometry = geometryOf(letters)
+            show(animate = true)
+        }
+        rebuildDecoder()
+    }
+
+    private class Start(val traits: FieldTraits, val landscape: Boolean, val action: EnterAction)
 
     var view: KeyboardView? = null
         set(value) {
@@ -63,6 +76,8 @@ class KeyboardController(
 
     fun start(traits: FieldTraits, cursor: Int, landscape: Boolean, firstPage: Page, action: EnterAction) {
         logic.abandon()
+        lastStart = Start(traits, landscape, action)
+        brain.ensurePersonal()
         profile = brain.profile(landscape)
         letters = Layouts.of(Page.LETTERS, settings.numberRow)
         layouts = Page.entries.associateWith { if (it == Page.LETTERS) letters else Layouts.of(it, settings.numberRow) }
@@ -83,14 +98,21 @@ class KeyboardController(
         show(animate = false)
         logic.start(
             FieldTraits(
-                suggest = traits.suggest && settings.suggest,
-                correct = traits.correct && settings.correct && settings.suggest,
+                // Para corregir hace falta seguir la palabra aunque no se enseñen sugerencias.
+                suggest = traits.suggest && (settings.suggest || settings.correct),
+                correct = traits.correct && settings.correct,
                 learn = traits.learn,
                 spaceAfterPunctuation = traits.spaceAfterPunctuation,
             ),
             cursor,
         )
         updateShift(keepLock = false)
+    }
+
+    /** Han cambiado los ajustes con el teclado abierto. */
+    fun settingsChanged(cursor: Int) {
+        val last = lastStart ?: return
+        start(last.traits, cursor, last.landscape, page, last.action)
     }
 
     fun finish() {
@@ -191,7 +213,9 @@ class KeyboardController(
 
     // --- Aprendizaje ------------------------------------------------------------------------------
 
-    override fun onSuggestions(suggestions: Suggestions) { view?.suggestions = suggestions }
+    override fun onSuggestions(suggestions: Suggestions) {
+        view?.suggestions = if (settings.suggest) suggestions else Suggestions.NONE
+    }
 
     override fun onLearned(blames: List<Blame>) {
         val stats = profile.stats
@@ -212,5 +236,6 @@ class KeyboardController(
     private fun name(c: Char) = if (c == ' ') context.getString(R.string.space_name) else "«${c.lowercaseChar()}»"
 
     override fun onWordKept(word: String) = brain.keepWord(word)
+    override fun onWordDone(word: String) = brain.saw(word)
     override fun onCorrectionRejected(word: String) = brain.neverCorrect(word)
 }

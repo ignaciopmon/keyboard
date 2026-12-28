@@ -32,8 +32,10 @@ interface InputListener {
     fun onSuggestions(suggestions: Suggestions)
     /** El modelo ha aprendido; [blames] son las erratas que el teclado asume. */
     fun onLearned(blames: List<Blame>)
-    /** El usuario ha insistido en una palabra que no está en el diccionario. */
+    /** Ha terminado una palabra y la ha dejado tal como la escribió. */
     fun onWordKept(word: String)
+    /** Palabra terminada, corregida o no: sirve para saber en qué idioma se está escribiendo. */
+    fun onWordDone(word: String)
     /** Ha deshecho una corrección y ha dejado [word] como estaba. */
     fun onCorrectionRejected(word: String)
 }
@@ -55,11 +57,16 @@ class InputLogic(
     /** Palabra que el usuario ha rescatado de la autocorrección: no se vuelve a tocar. */
     private var protectedWord: String? = null
     private var undoneWord: String? = null
+    /** La palabra va pegada a una arroba, un punto, una cifra…: es una dirección o un usuario. */
+    private var glued = false
     private var autoSpace = false
     private var lastSpaceAt = 0L
 
     fun start(traits: FieldTraits, cursor: Int) {
         this.traits = traits
+        // Al girar el móvil el campo sigue siendo el mismo, con su palabra a medias: si no se da
+        // por escrita, la siguiente letra la sustituiría.
+        target.finishComposing()
         forget()
         memory.reset(cursor)
         publish(Suggestions.NONE)
@@ -80,9 +87,13 @@ class InputLogic(
         lastCorrection = null
         protectedWord = null
         undoneWord = null
+        glued = false
         autoSpace = false
         lastSpaceAt = 0
     }
+
+    /** Se ha borrado lo aprendido: los toques recientes ya no deben enseñar nada. */
+    fun forgetTouches() = memory.reset(memory.absoluteCursor)
 
     /** El cursor se ha movido por algo ajeno al teclado. */
     fun cursorMoved(position: Int, selection: Boolean) {
@@ -95,15 +106,16 @@ class InputLogic(
     }
 
     fun type(text: String, tap: Tap?, now: Long) {
+        val c = text.singleOrNull()
         if (target.hasSelection()) {
             learn()
             forget()
-            target.commit(text)
-            memory.reset(memory.absoluteCursor + text.length)
+            memory.reset(memory.absoluteCursor)
+            // Lo primero que se escribe sustituye a la selección; si es una letra, abre palabra.
+            if (c != null && Letters.isWordChar(c)) letter(c, tap) else put(text, null)
             refresh()
             return
         }
-        val c = text.singleOrNull()
         val inWord = composing.isNotEmpty()
         if (c != null && (Letters.isWordChar(c) || c == '\'' && inWord)) letter(c, tap) else separator(text, tap, now)
         refresh()
@@ -117,6 +129,7 @@ class InputLogic(
         if (composing.isEmpty() && insideWord()) {
             target.commit(c.toString())
         } else {
+            if (composing.isEmpty()) glued = isGlue(target.textBefore(1).firstOrNull())
             composing.append(c)
             target.compose(composing.toString())
         }
@@ -127,6 +140,8 @@ class InputLogic(
     private fun insideWord(): Boolean = !traits.suggest ||
         target.textAfter(1).firstOrNull()?.let(Letters::isWordChar) == true ||
         target.textBefore(1).firstOrNull()?.let(Letters::isWordChar) == true
+
+    private fun isGlue(c: Char?) = c != null && (c in "@._/#\\" || Character.isDigit(c))
 
     private fun separator(text: String, tap: Tap?, now: Long) = target.batch {
         val hadWord = composing.isNotEmpty()
@@ -142,14 +157,14 @@ class InputLogic(
             }
             text == " " && !hadWord && traits.spaceAfterPunctuation && now - lastSpaceAt < DOUBLE_SPACE_MS && afterWordSpace() -> {
                 target.deleteBefore(1)
-                memory.erased(1)
+                memory.erased(1, forget = true)
                 put(". ", null)
                 lastSpaceAt = 0
                 return@batch
             }
             swallowSpace -> {
                 target.deleteBefore(1)
-                memory.erased(1)
+                memory.erased(1, forget = true)
                 put(text, null)
                 put(" ", null)
                 // Sigue siendo un espacio automático: "hola?!" no debe quedar "hola? !".
@@ -184,13 +199,16 @@ class InputLogic(
         } else {
             target.finishComposing()
             lastCorrection = null
-            if (traits.learn && typed.length > 1) {
+            if (traits.learn && ends && !glued) {
                 if (typed == undoneWord) listener.onCorrectionRejected(typed)
-                listener.onWordKept(typed)
+                val word = typed.trimEnd('\'')
+                if (word.length > 1) listener.onWordKept(word)
             }
         }
+        if (traits.learn && !glued) listener.onWordDone(fix ?: typed)
         protectedWord = null
         undoneWord = null
+        glued = false
         composing.setLength(0)
     }
 
@@ -199,16 +217,22 @@ class InputLogic(
         target.batch {
             val typed = composing.toString()
             target.commit(word)
-            if (word == typed) {
-                if (traits.learn) listener.onWordKept(word)
-            } else {
-                memory.replaced(typed.length, word)
+            if (word != typed) memory.replaced(typed.length, word)
+            if (traits.learn && !glued) {
+                if (word == typed) listener.onWordKept(word)
+                listener.onWordDone(word)
             }
+            // El espacio, solo si detrás no hay nada: al arreglar una palabra anterior ya está puesto,
+            // y en una dirección ("yo@gmail" + ".com") estorba.
+            val next = target.textAfter(1)
+            val open = !glued && (next.isEmpty() || next[0] == '\n')
             composing.setLength(0)
             lastCorrection = null
             protectedWord = null
-            put(" ", null)
-            autoSpace = true
+            undoneWord = null
+            glued = false
+            if (open) put(" ", null)
+            autoSpace = open
         }
         refresh()
     }
@@ -233,7 +257,7 @@ class InputLogic(
                 memory.erased(1)
             }
             else -> {
-                val n = lastGrapheme(target.textBefore(32))
+                val n = Graphemes.last(target.textBefore(32))
                 if (n == 0) {
                     target.sendBackspace()
                 } else {
@@ -253,6 +277,9 @@ class InputLogic(
             composing.setLength(0)
         }
         lastCorrection = null
+        protectedWord = null
+        undoneWord = null
+        glued = false
         val before = target.textBefore(64)
         val end = before.trimEnd().length
         var start = end
@@ -291,10 +318,12 @@ class InputLogic(
     private fun resume() {
         if (!traits.suggest || composing.isNotEmpty()) return
         if (target.textAfter(1).firstOrNull()?.let(Letters::isWordChar) == true) return
-        val word = target.textBefore(48).takeLastWhile(Letters::isWordChar)
+        val before = target.textBefore(48)
+        val word = before.takeLastWhile(Letters::isWordChar)
         if (word.isEmpty() || word.length > 24 || !target.recompose(word.length)) return
         composing.append(word)
         protectedWord = word
+        glued = isGlue(before.getOrNull(before.length - word.length - 1))
         if (!memory.endsWith(word)) {
             memory.reset(memory.absoluteCursor - word.length)
             word.forEach { memory.typed(it, null) }
@@ -316,38 +345,12 @@ class InputLogic(
 
     private fun publish(value: Suggestions) {
         // Una palabra protegida se sigue pudiendo cambiar a mano, pero no sola.
-        suggestions = if (value.typed == protectedWord || !traits.correct) Suggestions(value.typed, value.words, null) else value
+        suggestions = if (value.typed == protectedWord || glued || !traits.correct) Suggestions(value.typed, value.words, null) else value
         listener.onSuggestions(suggestions)
     }
 
     companion object {
         private const val CLOSING = ".,;:!?)"
         private const val DOUBLE_SPACE_MS = 700L
-
-        /** Longitud del último carácter visible: un emoji compuesto ocupa muchos. */
-        fun lastGrapheme(text: String): Int {
-            if (text.isEmpty()) return 0
-            var i = text.length
-            fun previous(): Int {
-                val cp = Character.codePointBefore(text, i)
-                i -= Character.charCount(cp)
-                return cp
-            }
-            var cp = previous()
-            var flags = if (cp in 0x1F1E6..0x1F1FF) 1 else 0
-            while (i > 0) {
-                val before = Character.codePointBefore(text, i)
-                val joined = when {
-                    before == 0x200D || cp == 0x200D -> true
-                    cp == 0xFE0F || cp == 0x20E3 || cp in 0x1F3FB..0x1F3FF || cp in 0xE0020..0xE007F -> true
-                    Character.getType(cp) == Character.NON_SPACING_MARK.toInt() -> true
-                    cp in 0x1F1E6..0x1F1FF && before in 0x1F1E6..0x1F1FF && flags == 1 -> { flags++; true }
-                    else -> false
-                }
-                if (!joined) break
-                cp = previous()
-            }
-            return text.length - i
-        }
     }
 }

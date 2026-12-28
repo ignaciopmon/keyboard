@@ -8,12 +8,14 @@ import android.util.Log
 import io.github.ignaciopmon.meaculpa.core.Dictionary
 import io.github.ignaciopmon.meaculpa.core.Geometry
 import io.github.ignaciopmon.meaculpa.core.KeyLayout
+import io.github.ignaciopmon.meaculpa.core.LanguageMix
 import io.github.ignaciopmon.meaculpa.core.LearningStats
 import io.github.ignaciopmon.meaculpa.core.Source
 import io.github.ignaciopmon.meaculpa.core.TouchModel
 import org.json.JSONArray
 import org.json.JSONObject
 import java.io.File
+import java.io.FileOutputStream
 import java.util.concurrent.Executors
 
 /** Cómo estaba el teclado en un momento dado, para poder ver cómo ha ido cambiando. */
@@ -24,6 +26,8 @@ class Profile(val name: String) {
     val model = TouchModel()
     val stats = LearningStats()
     val history = ArrayList<Snapshot>()
+    /** Hay cambios sin guardar. */
+    var dirty = false
 
     fun geometry(layout: KeyLayout): Geometry = Geometry(layout, model.fit(layout))
 
@@ -80,30 +84,46 @@ class Brain private constructor(private val context: Context) {
     fun loadDictionaries() {
         val wanted = settings.languages.sortedBy { Settings.LANGUAGES.indexOf(it) }
         worker.execute {
-            val dictionaries = wanted.mapNotNull { lang ->
-                loaded[lang] ?: runCatching {
-                    context.assets.open("dict/$lang.txt").bufferedReader().use(Dictionary::read)
-                }.onFailure { Log.e(TAG, "No se puede leer el diccionario $lang", it) }.getOrNull()?.also { loaded[lang] = it }
-            }
+            val dictionaries = wanted.mapNotNull { lang -> loaded[lang] ?: read(lang)?.also { loaded[lang] = it } }
             loaded.keys.retainAll(wanted.toSet())
             main.post {
                 loadPersonal()
-                base = dictionaries.mapIndexed { i, d -> Source(d, if (i == 0) 0 else 60) }
+                base = dictionaries
+                mix = LanguageMix(dictionaries)
                 publishSources()
             }
         }
     }
 
-    private var base: List<Source> = emptyList()
+    private fun read(lang: String): Dictionary? {
+        repeat(3) {
+            runCatching { context.assets.open("dict/$lang.txt").reader().use(Dictionary::read) }
+                .onSuccess { return it }
+                .onFailure { Log.e(TAG, "No se puede leer el diccionario $lang", it) }
+        }
+        return null
+    }
+
+    private var base: List<Dictionary> = emptyList()
+    private var mix = LanguageMix(emptyList())
 
     private fun publishSources() {
-        sources = base + listOfNotNull(personal?.let { Source(it) })
+        combine()
         changed()
+    }
+
+    private fun combine() {
+        sources = mix.sources() + listOfNotNull(personal?.let { Source(it, personal = true) })
+    }
+
+    /** Se ha escrito [word]: ajusta qué idioma pesa más. No se guarda. */
+    fun saw(word: String) {
+        if (mix.saw(word)) combine()
     }
 
     // --- Palabras propias -------------------------------------------------------------
 
-    private val personalFile get() = File(context.filesDir, "words.json")
+    internal val personalFile get() = File(context.filesDir, "words.json")
 
     private fun loadPersonal() {
         if (personalReady || !context.getSystemService(UserManager::class.java).isUserUnlocked) return
@@ -112,11 +132,19 @@ class Brain private constructor(private val context: Context) {
             if (!personalFile.exists()) return
             val json = JSONObject(personalFile.readText())
             val words = json.getJSONObject("words")
-            for (word in words.keys()) personalWords[word] = words.getInt(word)
+            for (word in words.keys()) words.getInt(word).let { if (it >= KEEP_AFTER) personalWords[word] = it }
             val list = json.getJSONArray("untouchable")
             for (i in 0 until list.length()) rejected += list.getString(i)
         }.onFailure { Log.e(TAG, "No se pueden leer las palabras propias", it) }
         rebuildPersonal()
+    }
+
+    /** Las palabras propias no se pueden leer hasta desbloquear el móvil por primera vez. */
+    fun ensurePersonal() {
+        if (personalReady) return
+        loadPersonal()
+        // Sin los diccionarios cargados, solo con ellas, el teclado lo corregiría todo.
+        if (personalReady && base.isNotEmpty()) publishSources()
     }
 
     private fun rebuildPersonal() {
@@ -124,21 +152,25 @@ class Brain private constructor(private val context: Context) {
         personal = if (words.isEmpty()) null else Dictionary.of(words.mapValues { minOf(520, 400 + 10 * it.value) })
     }
 
-    /** Una palabra desconocida pasa a ser tuya a la segunda vez que la escribes. */
+    /** Una palabra desconocida pasa a ser tuya a la segunda vez que la escribes; hasta entonces no se guarda. */
     fun keepWord(word: String) {
-        loadPersonal()
+        ensurePersonal()
         if (!personalReady || word.length !in 2..24 || base.isEmpty()) return
-        if (base.any { it.dictionary.frequency(word) >= 0 }) return
-        val key = if (word.drop(1).any(Char::isUpperCase) || word.length == 2) word else word.lowercase()
-        personalWords[key] = (personalWords[key] ?: 0) + 1
+        if (base.any { it.frequency(word) >= 0 }) return
+        // "DNI" o "iPhone" llevan sus mayúsculas; las del principio de frase o las de gritar, no.
+        val shouting = word.length > 4 && word.all { !it.isLowerCase() }
+        val key = if (word.drop(1).any(Char::isUpperCase) && !shouting) word else word.lowercase()
+        val times = (personalWords[key] ?: 0) + 1
+        personalWords[key] = times
         if (personalWords.size > 3000) personalWords.entries.removeAll { it.value < KEEP_AFTER }
+        if (times < KEEP_AFTER) return
         rebuildPersonal()
         publishSources()
         savePersonal()
     }
 
     fun neverCorrect(word: String) {
-        loadPersonal()
+        ensurePersonal()
         if (!personalReady || !rejected.add(word.lowercase())) return
         publishSources()
         savePersonal()
@@ -146,7 +178,7 @@ class Brain private constructor(private val context: Context) {
 
     private fun savePersonal() {
         val json = JSONObject()
-            .put("words", JSONObject(personalWords as Map<*, *>))
+            .put("words", JSONObject(personalWords.filterValues { it >= KEEP_AFTER } as Map<*, *>))
             .put("untouchable", JSONArray(rejected))
             .toString()
         worker.execute { write(personalFile, json) }
@@ -158,6 +190,7 @@ class Brain private constructor(private val context: Context) {
         personalWords.clear()
         rejected.clear()
         personal = null
+        settings.prefs.edit().remove(Settings.EMOJI).apply()
         publishSources()
         worker.execute { personalFile.delete() }
     }
@@ -166,6 +199,7 @@ class Brain private constructor(private val context: Context) {
 
     fun learned(profile: Profile) {
         profile.remember()
+        profile.dirty = true
         main.removeCallbacks(save)
         main.postDelayed(save, 1500)
         changed()
@@ -176,13 +210,18 @@ class Brain private constructor(private val context: Context) {
     fun saveNow() {
         main.removeCallbacks(save)
         for (profile in listOf(portrait, landscape)) {
+            if (!profile.dirty) continue
+            profile.dirty = false
             val json = Codec.encode(profile).toString()
             worker.execute { write(File(folder, "${profile.name}.json"), json) }
         }
     }
 
     fun forget() {
-        portrait.clear(); landscape.clear()
+        for (profile in listOf(portrait, landscape)) {
+            profile.clear()
+            profile.dirty = true
+        }
         saveNow()
         changed()
     }
@@ -197,9 +236,15 @@ class Brain private constructor(private val context: Context) {
     }
 
     private fun write(file: File, text: String) {
+        // Primero a un archivo aparte: si se corta a medias o no queda sitio, lo anterior sigue intacto.
         val temp = File(file.path + ".tmp")
-        temp.writeText(text)
-        if (!temp.renameTo(file)) Log.e(TAG, "No se puede guardar ${file.name}")
+        runCatching {
+            FileOutputStream(temp).use { it.write(text.toByteArray()); it.fd.sync() }
+            check(temp.renameTo(file)) { "No se puede renombrar" }
+        }.onFailure {
+            temp.delete()
+            Log.e(TAG, "No se puede guardar ${file.name}", it)
+        }
     }
 
     companion object {

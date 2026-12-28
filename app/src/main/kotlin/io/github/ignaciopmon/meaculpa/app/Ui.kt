@@ -123,6 +123,20 @@ class Ui(val context: Context, val palette: Palette) {
     }
 
     companion object {
+        /**
+         * ¿Está el móvil (no la ventana de la app) apaisado? De eso depende qué teclado sale, y
+         * cada postura aprende por separado.
+         */
+        @Suppress("DEPRECATION")
+        fun isLandscape(activity: Activity): Boolean {
+            if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.R) {
+                return activity.windowManager.maximumWindowMetrics.bounds.let { it.width() > it.height() }
+            }
+            val size = android.graphics.Point()
+            activity.windowManager.defaultDisplay.getRealSize(size)
+            return size.x > size.y
+        }
+
         /** Dibuja bajo las barras del sistema y deja a [content] el hueco justo. */
         @Suppress("DEPRECATION")
         fun edgeToEdge(activity: Activity, content: View, palette: Palette) {

@@ -1,10 +1,10 @@
 package io.github.ignaciopmon.meaculpa.core
 
-import java.io.BufferedReader
+import java.io.Reader
 
 /**
- * Vocabulario en forma de árbol de prefijos, en arrays planos para que 60 000
- * palabras ocupen un par de megas y se recorran sin crear objetos.
+ * Vocabulario en forma de árbol de prefijos, en arrays planos para que 100 000
+ * palabras ocupen unos pocos megas y se recorran sin crear objetos.
  */
 class Dictionary private constructor(
     internal val char: CharArray,
@@ -16,6 +16,8 @@ class Dictionary private constructor(
     /** La mayor frecuencia que hay por debajo de este nodo. */
     internal val best: ShortArray,
     internal val style: ByteArray,
+    /** Palabras con mayúsculas por dentro («iPhone»), que no caben en [style]. */
+    private val exact: Map<Int, String>,
     val size: Int,
 ) {
     fun frequency(word: String): Int {
@@ -56,24 +58,59 @@ class Dictionary private constructor(
     internal fun style(lower: String, node: Int): String = when (style[node].toInt()) {
         1 -> lower.replaceFirstChar { it.uppercaseChar() }
         2 -> lower.uppercase()
+        3 -> exact.getValue(node)
         else -> lower
     }
 
     companion object {
         /** Lee líneas `palabra<TAB>zipf×100` ya ordenadas por la palabra en minúsculas. */
-        fun read(reader: BufferedReader): Dictionary {
-            val builder = Builder(180_000)
-            reader.forEachLine { line ->
-                val tab = line.indexOf('\t')
-                if (tab > 0) builder.add(line.substring(0, tab), line.substring(tab + 1).toInt())
+        fun read(reader: Reader): Dictionary {
+            val builder = Builder(300_000)
+            val buffer = CharArray(16_384)
+            val word = CharArray(MAX_LENGTH)
+            var length = 0
+            var number = -1 // −1 mientras se lee la palabra; después, la cifra.
+            while (true) {
+                val n = reader.read(buffer)
+                if (n < 0) break
+                for (i in 0 until n) {
+                    val c = buffer[i]
+                    when {
+                        c == '\n' -> {
+                            if (length in 1 until MAX_LENGTH && number >= 0) builder.add(word, length, number)
+                            length = 0
+                            number = -1
+                        }
+                        c == '\t' -> number = 0
+                        number >= 0 -> if (c in '0'..'9') number = number * 10 + (c - '0')
+                        length < MAX_LENGTH -> word[length++] = c
+                    }
+                }
             }
+            if (length in 1 until MAX_LENGTH && number >= 0) builder.add(word, length, number)
             return builder.build()
         }
 
         fun of(words: Map<String, Int>): Dictionary {
             val builder = Builder(words.keys.sumOf { it.length } + 1)
-            words.entries.sortedBy { it.key.lowercase() }.forEach { builder.add(it.key, it.value) }
+            words.entries.filter { it.key.length in 1 until MAX_LENGTH }.sortedWith { a, b -> compare(a.key, b.key) }
+                .forEach { builder.add(it.key.toCharArray(), it.key.length, it.value) }
             return builder.build()
+        }
+
+        private const val MAX_LENGTH = 64
+
+        /**
+         * Orden de las palabras en minúsculas, letra a letra. No se usa `String.compareTo`: en
+         * Android 16 lo hemos visto fallar de vez en cuando al comparar una palabra con tildes
+         * y otra sin ellas, y un solo fallo dejaba el teclado sin diccionario.
+         */
+        private fun compare(a: String, b: String): Int {
+            for (i in 0 until minOf(a.length, b.length)) {
+                val d = Character.toLowerCase(a[i]) - Character.toLowerCase(b[i])
+                if (d != 0) return d
+            }
+            return a.length - b.length
         }
     }
 
@@ -85,41 +122,53 @@ class Dictionary private constructor(
         private var freq = ShortArray(capacity + 1) { -1 }
         private var best = ShortArray(capacity + 1) { -1 }
         private var style = ByteArray(capacity + 1)
+        private val exact = HashMap<Int, String>()
         private var count = 1
         private var words = 0
 
         // Camino de la última palabra: al venir ordenadas, cada nodo nuevo cuelga de él.
-        private var path = IntArray(64)
-        private var last = ""
+        private val path = IntArray(MAX_LENGTH + 1)
+        private var lastLength = 0
 
-        fun add(word: String, zipf: Int) {
-            val lower = word.lowercase()
-            if (lower.length >= path.size) return
-            require(lower >= last) { "Diccionario sin ordenar: $lower tras $last" }
+        fun add(word: CharArray, length: Int, zipf: Int) {
             var depth = 0
-            while (depth < lower.length && depth < last.length && lower[depth] == last[depth]) depth++
-            var previous = if (depth < last.length) path[depth + 1] else 0
-            for (i in depth until lower.length) {
+            while (depth < length && depth < lastLength && char[path[depth + 1]] == Character.toLowerCase(word[depth])) depth++
+            var previous = 0
+            if (depth < lastLength) {
+                previous = path[depth + 1]
+                require(depth < length && char[previous] < Character.toLowerCase(word[depth])) {
+                    "Diccionario sin ordenar en «${String(word, 0, length)}»"
+                }
+            }
+            for (i in depth until length) {
                 val node = count++
                 if (node >= char.size) grow()
-                char[node] = lower[i]
+                char[node] = Character.toLowerCase(word[i])
                 parent[node] = path[i]
                 if (previous != 0) sibling[previous] = node else child[path[i]] = node
                 previous = 0
                 path[i + 1] = node
             }
-            val end = path[lower.length]
-            if (zipf > freq[end]) {
-                if (freq[end] < 0) words++
-                freq[end] = zipf.toShort()
-                style[end] = when {
-                    word == lower -> 0
-                    word.length > 1 && word == word.uppercase() -> 2
-                    else -> 1
-                }
-                for (i in 0..lower.length) if (best[path[i]] < zipf) best[path[i]] = zipf.toShort()
+            lastLength = length
+            val end = path[length]
+            if (zipf <= freq[end]) return
+            if (freq[end] < 0) words++
+            freq[end] = zipf.toShort()
+            style[end] = styleOf(word, length)
+            if (style[end].toInt() == 3) exact[end] = String(word, 0, length)
+            for (i in 0..length) if (best[path[i]] < zipf) best[path[i]] = zipf.toShort()
+        }
+
+        /** 0: minúsculas; 1: «Madrid»; 2: «DNI»; 3: «iPhone». */
+        private fun styleOf(word: CharArray, length: Int): Byte {
+            var upper = 0
+            for (i in 0 until length) if (word[i] != Character.toLowerCase(word[i])) upper++
+            return when {
+                upper == 0 -> 0
+                upper == 1 && word[0] != Character.toLowerCase(word[0]) -> 1
+                (0 until length).all { word[it] == Character.toUpperCase(word[it]) } -> 2
+                else -> 3
             }
-            last = lower
         }
 
         private fun grow() {
@@ -134,7 +183,7 @@ class Dictionary private constructor(
 
         fun build() = Dictionary(
             char.copyOf(count), child.copyOf(count), sibling.copyOf(count), parent.copyOf(count),
-            freq.copyOf(count), best.copyOf(count), style.copyOf(count), words,
+            freq.copyOf(count), best.copyOf(count), style.copyOf(count), exact, words,
         )
     }
 }
