@@ -113,6 +113,7 @@ class Brain private constructor(private val context: Context) {
 
     init {
         for (profile in listOf(portrait, landscape)) load(profile)
+        if (portrait.dirty || landscape.dirty) main.post { saveNow() }
         loadDictionaries()
     }
 

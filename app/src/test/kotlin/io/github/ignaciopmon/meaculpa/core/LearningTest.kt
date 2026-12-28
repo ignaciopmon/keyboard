@@ -222,6 +222,17 @@ class LearningTest {
         assertEquals("me ro o no ", s.field.text)
     }
 
+    @Test fun `unir dos palabras no se come ninguna letra`() {
+        // Ni aunque el espacio cayera hacia las letras y lo demás no esté en el diccionario.
+        for (phrase in listOf("dime q tal ", "hola k tal ", "salgo d trabajar ", "gracias x todo ", "nos vemos mañana x la tarde ", "estoy en casa d ana ", "el plan b ", "la talla l ")) {
+            for (up in listOf(0f, 0.15f, 0.25f)) {
+                val s = Session()
+                for (c in phrase) LETTERS.keyFor(c)!!.let { s.press(it.cx, it.cy - if (c == ' ') up else 0f) }
+                assertEquals(phrase, s.field.text.lowercase())
+            }
+        }
+    }
+
     @Test fun `unas decenas de toques mueven tambien las teclas que no se han tocado`() {
         val model = TouchModel()
         for (c in "asdfg") repeat(6) { val k = LETTERS.keyFor(c)!!; model.learn(k, k.cx + 0.2f, k.cy + 0.15f, 1f) }

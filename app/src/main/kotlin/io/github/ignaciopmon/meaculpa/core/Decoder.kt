@@ -253,7 +253,10 @@ class Decoder(
         val found = HashMap<String, Candidate>()
         for (source in sources) if (!source.personal) search(source, typed, taps, costs, found, DoubleArray(alphabet.size + 1), split = false)
         look(second)
-        val best = found.values.filter { !it.completion && !isRude(it.word) }.minByOrNull { it.score } ?: return null
+        // El espacio puede sobrar o ser una letra, pero lo demás no se tira: "salgo d trabajar" no es "salgo
+        // trabajar". Y una abreviatura suelta es una palabra, no la letra que le falta a la de al lado.
+        val least = if (typed.lowercase().split(' ').any { it in chat }) typed.length else typed.length - 1
+        val best = found.values.filter { !it.completion && !isRude(it.word) && letters(it.word) >= least }.minByOrNull { it.score } ?: return null
         return Letters.matchCase(best.word, typed).takeIf { best.score + JOIN_MARGIN + caution < apart + space }
     }
 

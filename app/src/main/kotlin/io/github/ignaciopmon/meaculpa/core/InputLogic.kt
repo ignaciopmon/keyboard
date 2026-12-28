@@ -257,8 +257,7 @@ class InputLogic(
         // Solo se corrige al terminar de verdad la palabra: "wifi2" o "yo@" se dejan como están.
         val ends = separator == " " || separator in CLOSING || separator == "…"
         confirm()
-        // Volver a la palabra corregida y escribirla otra vez igual es insistir: vale lo tecleado.
-        val insisted = recent.lastOrNull { it.applied.equals(reopened, true) }?.takeIf { it.typed == typed }
+        val insisted = insisted(typed)
         val rejected = insisted ?: undone?.takeIf { it.typed == typed }
         val piece = Piece(typed, typed, memory.tapsBefore(typed.length), before, suggestions.score)
         if (ends && rejected == null && joinLast(piece, separator)) return
@@ -300,6 +299,9 @@ class InputLogic(
         composing.setLength(0)
     }
 
+    /** Volver a la palabra corregida y escribirla otra vez igual es insistir: vale lo tecleado. */
+    private fun insisted(typed: String) = recent.lastOrNull { it.applied.equals(reopened, true) }?.takeIf { it.typed == typed }
+
     /** ¿Eran esta palabra y la anterior una sola, partida por un toque en la barra? */
     private fun joinLast(now: Piece, separator: String): Boolean {
         val first = last
@@ -335,9 +337,12 @@ class InputLogic(
         }
     }
 
-    /** La corrección anterior no se ha deshecho: era buena. */
-    private fun confirm() {
-        pending?.let { if (traits.learn) listener.onCorrectionKept(it.typed, it.applied) }
+    /** La corrección anterior no se ha deshecho ni se ha vuelto a ella para poner otra cosa ([now]): era buena. */
+    private fun confirm(now: String = composing.toString()) {
+        pending?.let {
+            val changed = it.applied.equals(reopened, true) && !it.applied.equals(now, true)
+            if (traits.learn && !changed) listener.onCorrectionKept(it.typed, it.applied)
+        }
         pending = null
     }
 
@@ -440,7 +445,7 @@ class InputLogic(
             val typed = composing.toString()
             target.commit(word)
             if (word != typed) memory.replaced(typed.length, word)
-            confirm()
+            confirm(word)
             if (traits.learn && !glued) {
                 if (word == typed && (typed != protectedWord || undone != null)) listener.onWordKept(word)
                 val old = reopened ?: typed
@@ -611,7 +616,8 @@ class InputLogic(
 
     private fun publish(value: Suggestions) {
         // Una palabra protegida se sigue pudiendo cambiar a mano, pero no sola.
-        suggestions = if (value.typed == protectedWord || glued || !traits.correct) Suggestions(value.typed, value.words, null, value.odds) else value
+        val asIs = value.typed == protectedWord || glued || !traits.correct || insisted(value.typed) != null
+        suggestions = if (asIs) Suggestions(value.typed, value.words, null, value.odds) else value
         listener.onSuggestions(suggestions)
     }
 

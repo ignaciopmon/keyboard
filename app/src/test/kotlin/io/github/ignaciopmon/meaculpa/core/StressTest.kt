@@ -48,7 +48,7 @@ class StressTest {
     private val words = ("hola que tal como estas manana tambien rob o ro la casa cosa ala an de d q xq mariag lopez " +
         "com es wifi dont ñu murci gola nucho pexto").split(' ')
 
-    private inner class Rig(val field: StrictField) : InputListener {
+    private inner class Rig(val field: StrictField, private val learns: Boolean) : InputListener {
         val model = TouchModel()
         val habits = Habits()
         val memory = TypingMemory({ LETTERS }, model, LearningStats())
@@ -60,13 +60,14 @@ class StressTest {
         val logic = InputLogic(field, memory, this) { decoder }
 
         private fun newDecoder() = Decoder(geometry, mix.sources(), rejected, habits, RUDE, CHAT)
+        private fun learning() = assertTrue("aquí no se aprende", learns)
         override fun onSuggestions(suggestions: Suggestions) { shown = suggestions }
-        override fun onLearned(blames: List<Blame>) { if (blames.isNotEmpty()) { geometry = Geometry(LETTERS, model.fit(LETTERS)); decoder = newDecoder() } }
-        override fun onWordKept(word: String) = Unit
-        override fun onWordDone(word: String, before: Before) { assertTrue(word.isNotEmpty()); habits.saw(word, before) }
-        override fun onCorrectionRejected(word: String, offered: String) { rejected += word.lowercase(); habits.refused(word, offered); decoder = newDecoder() }
-        override fun onCorrectionKept(typed: String, applied: String) = habits.fixed(typed, applied, false)
-        override fun onFixed(typed: String, meant: String, sure: Boolean) = habits.fixed(typed, meant, sure)
+        override fun onLearned(blames: List<Blame>) { learning(); if (blames.isNotEmpty()) { geometry = Geometry(LETTERS, model.fit(LETTERS)); decoder = newDecoder() } }
+        override fun onWordKept(word: String) = learning()
+        override fun onWordDone(word: String, before: Before) { learning(); assertTrue(word.isNotEmpty()); habits.saw(word, before) }
+        override fun onCorrectionRejected(word: String, offered: String) { learning(); rejected += word.lowercase(); habits.refused(word, offered); decoder = newDecoder() }
+        override fun onCorrectionKept(typed: String, applied: String) { learning(); habits.fixed(typed, applied, false) }
+        override fun onFixed(typed: String, meant: String, sure: Boolean) { learning(); habits.fixed(typed, meant, sure) }
     }
 
     /** Con [exact], sin correcciones, el texto tiene que ser justo el que saldría de una máquina de escribir. */
@@ -74,7 +75,7 @@ class StressTest {
         val r = Random(seed)
         val start = if (r.nextBoolean()) "" else "hola casa, adios mundo."
         val field = StrictField(start, r.nextInt(start.length + 1), recomposes)
-        val rig = Rig(field)
+        val rig = Rig(field, traits.learn)
         val logic = rig.logic
         logic.start(traits, field.cursor)
         var text = start
@@ -138,6 +139,7 @@ class StressTest {
                 else -> { logic.type("🎉", null, clock); put("🎉"); check("emoji") }
             }
         }
+        if (!traits.learn) assertTrue(rig.model.stats.isEmpty())
         for (s in rig.model.stats.values) assertTrue(listOf(s.n, s.x, s.y, s.xx, s.yy).all { it.isFinite() })
     }
 
@@ -149,5 +151,9 @@ class StressTest {
 
     @Test fun `corrigiendo no se pierde el sitio`() {
         for (seed in 0L until 60) for (recomposes in listOf(true, false)) play(seed, FieldTraits(), exact = false, recomposes)
+    }
+
+    @Test fun `en incognito no se aprende nada`() {
+        for (seed in 0L until 20) for (recomposes in listOf(true, false)) play(seed, FieldTraits(learn = false), exact = false, recomposes)
     }
 }

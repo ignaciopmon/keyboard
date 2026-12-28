@@ -410,6 +410,18 @@ class InputLogicTest {
         assertEquals("se publico, ", t.type("<<<<<<o, ").field.text)
     }
 
+    @Test fun `al insistir no se anuncia una correccion ni cuenta como acertada`() {
+        val s = Session().type("nucho a<<<<<<<nucho")
+        assertEquals(null, s.suggestions.correction)
+        assertTrue("mucho" in s.suggestions.words)
+        s.type(" a ")
+        assertEquals("nucho a ", s.field.text)
+        assertFalse(s.fixed.toString(), "nucho→mucho" in s.fixed)
+        // Tampoco si se vuelve a ella para poner otra palabra; si se deja, sí.
+        assertFalse("nucho→mucho" in Session().type("nucho a<<<<<<<macho ").fixed)
+        assertTrue("nucho→mucho" in Session().type("nucho a ").fixed)
+    }
+
     @Test fun `un nombre con mayuscula en mitad de la frase no se vuelve palabra`() {
         for (name in listOf("Unai", "Enzo", "Nadia", "Noa", "Gael", "Nando", "Mikel", "Ander", "Aina", "Juanma", "Pedri", "Ayuso")) {
             assertEquals("he visto a $name ", Session().type("he visto a $name ").field.text)

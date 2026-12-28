@@ -191,6 +191,21 @@ class BrainTest {
         for (i in layout.keys.indices.filter { layout.keys[it].learnsX }) assertEquals(layout.keys[i].id, old[i].dy * 40 / 42, now[i].dy, 0.01f)
     }
 
+    @Test fun `lo medido de la 1_1 se guarda aunque no se llegue a escribir nada`() {
+        install("portrait", "landscape")
+        val layout = Layouts.of(Page.LETTERS, false)
+        val first = fresh()
+        val old = first.portrait.model.copy().fit(layout, now = false)
+        // Solo se abre la app, se cambia el tamaño y el proceso se acaba.
+        Thread.sleep(400)
+        first.settings.height = 130
+        val again = fresh()
+        again.settings.height = 100
+        again.portrait.fitTo(41.1f, 55f)
+        val now = again.portrait.model.fit(layout, now = false)
+        for (i in layout.keys.indices.filter { layout.keys[it].learnsX }) assertEquals(layout.keys[i].id, old[i].dy, now[i].dy, 0.01f)
+    }
+
     @Test fun `abrir y cerrar muchas veces no va encogiendo lo aprendido`() {
         install("portrait", "landscape", "words")
         val layout = Layouts.of(Page.LETTERS, false)
