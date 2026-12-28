@@ -25,7 +25,6 @@
     <string name="setup_enable_text">Android avisará de que un teclado puede ver lo que escribes. Este no tiene permiso de Internet: nada sale del móvil.</string>
     <string name="setup_choose">Usarlo como teclado</string>
     <string name="setup_choose_text">Elige «Mea Culpa» en la lista.</string>
-    <string name="setup_done">Hecho</string>
 
     <string name="map_title">Tus teclas</string>
     <string name="map_empty">Aún son las de fábrica. Entrena un minuto o escribe con normalidad y verás cómo cambian.</string>
@@ -61,7 +60,6 @@
     <string name="opt_confess_text">Avisa cuando aprende de una errata.</string>
     <string name="section_languages">Idiomas</string>
     <string name="section_look">Aspecto</string>
-    <string name="opt_theme">Tema</string>
     <string-array name="themes">
         <item>Sistema</item>
         <item>Claro</item>
