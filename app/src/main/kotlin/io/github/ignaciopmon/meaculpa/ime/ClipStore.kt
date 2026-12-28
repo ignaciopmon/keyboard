@@ -207,6 +207,8 @@ class ClipChip(private val clips: ClipStore, private val desk: Desk, private val
     private val main = Handler(Looper.getMainLooper())
     private var chip: Chip? = null
     private var offered: Copied? = null
+    /** La tira en la que está: al girar o cambiar de tema se hace otra, y la ficha pasa a ella. */
+    private var place: StripView? = null
     private val remove = Runnable { clips.forgetCopied(); hide() }
 
     /** Al mostrarse el teclado, o al copiar con él abierto. */
@@ -214,13 +216,14 @@ class ClipChip(private val clips: ClipStore, private val desk: Desk, private val
         val strip = strip() ?: return
         val copied = clips.copied
         // Al escribir se ha quitado de la tira: no se vuelve a ofrecer lo mismo.
-        if (copied != null && copied === offered && chip !in strip.chips) return remove.run()
+        if (copied != null && copied === offered && chip !in place?.chips.orEmpty()) return remove.run()
         hide()
         val left = LIFE - (now() - (copied ?: return).at)
         if (left <= 0 || !desk.settings.clipboardChip) return clips.forgetCopied()
         val shown = copied.text?.takeIf { desk.editor?.let(EditorTarget::isPassword) != true }?.let(::oneLine)
         chip = Chip(R.drawable.ic_clipboard, shown ?: strip.context.getString(R.string.clip_hidden)) { paste(copied) }.also { strip.chips = listOf(it) }
         offered = copied
+        place = strip
         main.postDelayed(remove, left)
     }
 

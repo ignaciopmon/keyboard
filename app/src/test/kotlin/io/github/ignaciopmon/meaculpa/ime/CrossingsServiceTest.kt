@@ -272,6 +272,73 @@ class CrossingsServiceTest {
         assertFalse(deck.strip.listening)
     }
 
+    @Test fun `lo dictado no vuelve al campo que se vacia y se deja`() {
+        service.onMic(); pass(10)
+        hear("hola"); hear("hola qué tal")
+        val old = field
+        BaseInputConnection.removeComposingSpans(old.text); old.text.clear()
+        focus(Field())
+        assertEquals("", old.text.toString())
+        assertEquals("", text)
+    }
+
+    @Test fun `lo dictado no se repite al girar si la app se rehace con su texto`() {
+        service.onMic(); pass(10)
+        hear("hola"); hear("hola qué tal")
+        val old = field
+        RuntimeEnvironment.setQualifiers("+land")
+        service.onConfigurationChanged(Configuration(service.resources.configuration)); pass(20)
+        focus(Field().also { it.text.append(old.text.toString()); Selection.setSelection(it.text, it.text.length); it.info.initialSelStart = it.text.length; it.info.initialSelEnd = it.text.length })
+        assertEquals("hola qué tal", text.trim())
+        assertEquals("hola qué tal", old.text.toString().trim())
+    }
+
+    @Test fun `dictar mientras se cierra la traduccion no repite la frase`() {
+        settings.correct = false
+        service.run(Shortcut.TRANSLATE); pass(20)
+        translator.instant = false
+        type("hola ")
+        service.run(Shortcut.TRANSLATE); pass(20)
+        assertNotNull("espera a la última palabra", translation)
+        service.onMic(); pass(10)
+        hear("mundo")
+        pass(3_000)
+        assertNull(translation)
+        assertFalse(deck.strip.listening)
+        hear("mundo grande")
+        while (translator.waiting.isNotEmpty()) { translator.answer(); pass(20) }
+        assertEquals(text, 1, Regex("mundo|world").findAll(text).count())
+    }
+
+    @Test fun `tocar el texto de la app no pierde lo dictado en la barra de traducir`() {
+        settings.correct = false
+        type("uno dos ")
+        service.run(Shortcut.TRANSLATE); pass(20)
+        translator.instant = false
+        service.onMic(); pass(10)
+        hear("hola"); hear("hola mundo")
+        Selection.setSelection(field.text, 0); field.tell(); pass(50)
+        assertFalse(deck.strip.listening)
+        type("s")
+        assertEquals("hola mundo", translation!!.field.text.lowercase().take(10))
+        assertEquals('s', translation!!.field.text.last())
+    }
+
+    @Test fun `la traduccion que llega tarde no repite lo que se dicta en el buscador`() {
+        settings.correct = false
+        service.run(Shortcut.TRANSLATE); pass(20)
+        translator.instant = false
+        type("hola")
+        service.run(Shortcut.TRANSLATE); pass(3_000)
+        assertNull(translation)
+        search()
+        service.onMic(); pass(10)
+        hear("fue")
+        while (translator.waiting.isNotEmpty()) { translator.answer(); pass(20) }
+        hear("fuego")
+        assertEquals("fuego", (deck.bar as EmojiSearchBar).field.text.trim())
+    }
+
     // --- Traducir y buscar emojis ---------------------------------------------------------------------
 
     @Test fun `la traduccion que acaba de cerrarse no se lleva el buscador de emojis`() {
@@ -360,6 +427,27 @@ class CrossingsServiceTest {
         assertEquals("ya se ha usado", 0, deck.strip.chips.size)
     }
 
+    @Test fun `la ficha de lo copiado sigue al girar y al cambiar de tema`() {
+        val clips = ReflectionHelpers.getField<ClipStore>(service, "clips")
+        for (part in listOf(clips, ReflectionHelpers.getField<ClipChip>(service, "chip"))) ReflectionHelpers.setField(part, "now", SystemClock::uptimeMillis)
+        until { ReflectionHelpers.getField(clips, "ready") }
+        service.getSystemService(ClipboardManager::class.java).setPrimaryClip(ClipData.newPlainText(null, "mundo"))
+        until { deck.strip.chips.size == 1 }
+        RuntimeEnvironment.setQualifiers("+land")
+        service.onConfigurationChanged(Configuration(service.resources.configuration)); pass(50)
+        assertEquals("al girar", 1, deck.strip.chips.size)
+        RuntimeEnvironment.setQualifiers("+night")
+        service.onConfigurationChanged(Configuration(service.resources.configuration)); pass(50)
+        assertEquals("con otro tema", 1, deck.strip.chips.size)
+        type("a")
+        RuntimeEnvironment.setQualifiers("+notnight")
+        service.onConfigurationChanged(Configuration(service.resources.configuration)); pass(50)
+        assertEquals("ya se había quitado al escribir", 0, deck.strip.chips.size)
+        RuntimeEnvironment.setQualifiers("+port")
+        service.onConfigurationChanged(Configuration(service.resources.configuration)); pass(50)
+        assertEquals("ya se había quitado al escribir", 0, deck.strip.chips.size)
+    }
+
     // --- El tamaño de las teclas ----------------------------------------------------------------------
 
     @Test fun `tras entrenar a lo ancho las teclas de una mano vuelven a la suya`() {
@@ -370,6 +458,31 @@ class CrossingsServiceTest {
         assertTrue(brain.portrait.fitTo(41f, 54f))
         show()
         assertEquals(narrow, brain.portrait.keyWidth, 0.1f)
+    }
+
+    @Test fun `ir y venir de una mano no gasta lo aprendido`() {
+        val layout = io.github.ignaciopmon.meaculpa.core.Layouts.of(io.github.ignaciopmon.meaculpa.core.Page.LETTERS, false, true)
+        val profile = brain.portrait
+        for (key in layout.keys) repeat(40) { profile.model.learn(key, key.cx + 0.21f, key.cy + 0.17f + it * 0.002f, 1f) }
+        val before = profile.geometry(layout, now = false)
+        repeat(60) {
+            settings.hand = if (settings.hand == Hand.BOTH) Hand.RIGHT else Hand.BOTH; pass(600)
+            if (it % 5 == 0) { hide(); show() }
+            if (it % 7 == 0) { settings.floating = true; pass(600); settings.floating = false; pass(600) }
+            if (it % 11 == 0) { settings.numberRow = true; pass(100); settings.numberRow = false; pass(100) }
+            val again = Profile("portrait").also { p -> Codec.decode(Codec.encode(profile), p) }
+            assertEquals(profile.keyWidth, again.keyWidth, 0f)
+        }
+        assertEquals(Hand.BOTH, settings.hand)
+        assertTrue("${before.distanceTo(profile.geometry(layout, now = false))}", before.distanceTo(profile.geometry(layout, now = false)) < 0.001f)
+    }
+
+    @Test fun `cambiar el tamano en un campo de numeros tambien cuenta al volver a las letras`() {
+        focus(Field(InputType.TYPE_CLASS_NUMBER))
+        settings.hand = Hand.RIGHT; pass(600)
+        focus(Field())
+        pass(100)
+        assertEquals(deck.keys.painter.unitX / service.resources.displayMetrics.density, brain.portrait.keyWidth, 0.06f)
     }
 
     @Test fun `flotando se ve entero el boton de activar el portapapeles`() {

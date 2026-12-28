@@ -67,8 +67,6 @@ class KeyboardController(
 
     private class Start(val traits: FieldTraits, val landscape: Boolean, val page: Page, val action: EnterAction)
 
-    /** Lo que miden las teclas de [view], cuando ya lo ha dicho. */
-    private var keySize: Pair<Float, Float>? = null
     var view: KeyboardView? = null
         set(value) {
             field = value
@@ -77,6 +75,8 @@ class KeyboardController(
             value?.onKeySize = ::fitKeys
         }
     var strip: StripView? = null
+    /** Lo que miden, en dp, las teclas de [view]. */
+    private var keySize: Pair<Float, Float>? = null
 
     init {
         brain.observe(onBrainChange)
@@ -104,7 +104,7 @@ class KeyboardController(
         lastStart = Start(traits, landscape, firstPage, action)
         brain.ensurePersonal()
         profile = brain.profile(landscape)
-        // Entrenar es con las teclas a todo lo ancho; con las mismas de antes, la vista no vuelve a decir lo que miden.
+        // El entrenamiento, con sus teclas a todo lo ancho, puede haberlo pasado a otra medida.
         keySize?.let { (width, height) -> profile.fitTo(width, height) }
         // Han pasado unos segundos o unas horas: quizá ya no se coge el móvil igual.
         profile.model.posture.fade(0.5)
