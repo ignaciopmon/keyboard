@@ -1,6 +1,10 @@
 package io.github.ignaciopmon.meaculpa.ime
 
+import android.app.DownloadManager
+import android.net.ConnectivityManager
+import android.net.NetworkCapabilities
 import android.os.Looper
+import com.google.mlkit.common.sdkinternal.MlKitContext
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
 import org.junit.Assert.assertTrue
@@ -10,6 +14,8 @@ import org.robolectric.RobolectricTestRunner
 import org.robolectric.RuntimeEnvironment
 import org.robolectric.Shadows.shadowOf
 import org.robolectric.annotation.Config
+import org.robolectric.shadows.ShadowNetworkCapabilities
+import org.robolectric.util.ReflectionHelpers
 
 @RunWith(RobolectricTestRunner::class)
 @Config(sdk = [26, 35])
@@ -80,9 +86,30 @@ class TranslatorTest {
         }
     }
 
+    @Test fun `si ahora se aceptan datos moviles no se sigue esperando al wifi`() {
+        val app = RuntimeEnvironment.getApplication()
+        val connectivity = app.getSystemService(ConnectivityManager::class.java)
+        val mobile = ShadowNetworkCapabilities.newInstance().also { shadowOf(it).addCapability(NetworkCapabilities.NET_CAPABILITY_INTERNET) }
+        shadowOf(connectivity).setNetworkCapabilities(connectivity.activeNetwork, mobile)
+        val android = shadowOf(app.getSystemService(DownloadManager::class.java))
+        fun asked() = (0L..9L).mapNotNull { android.getRequest(it) }.map { shadowOf(it) }
+
+        MlKitTranslator(app).download(setOf("fr"), onlyWifi = true) { }
+        wait { asked().isNotEmpty() }
+        assertEquals(DownloadManager.Request.NETWORK_WIFI, asked().single().allowedNetworkTypes)
+        asked().single().status = DownloadManager.STATUS_PAUSED
+
+        // Al reiniciar el móvil Android recuerda la descarga, pero la biblioteca empieza de cero.
+        ReflectionHelpers.setStaticField(MlKitContext::class.java, "zzb", null)
+        MlKitTranslator(app).download(setOf("fr"), onlyWifi = false) { }
+        wait { asked().singleOrNull()?.allowedNetworkTypes == ANY_NETWORK }
+    }
+
     private fun wait(done: () -> Boolean) {
         val deadline = System.currentTimeMillis() + 15_000
         while (!done() && System.currentTimeMillis() < deadline) { Thread.sleep(10); shadowOf(Looper.getMainLooper()).idle() }
         assertTrue("no ha contestado", done())
     }
+
+    private companion object { const val ANY_NETWORK = -1 }
 }

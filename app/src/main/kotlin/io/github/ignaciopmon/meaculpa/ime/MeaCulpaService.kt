@@ -444,8 +444,11 @@ class MeaCulpaService : InputMethodService(), KeyboardController.Host, StripView
         closed.listener = null
         closed.finish(write)
         if (deck?.panel is LanguagePanel) show(Place.KEYS)
-        deck?.bar = null
-        controller.redirect(null, target.position)
+        // Si mientras acababa se ha abierto el buscador de emojis, ese sitio y las teclas son suyos.
+        if (emojiSearch == null) {
+            deck?.bar = null
+            controller.redirect(null, target.position)
+        }
         dressStrip()
     }
 

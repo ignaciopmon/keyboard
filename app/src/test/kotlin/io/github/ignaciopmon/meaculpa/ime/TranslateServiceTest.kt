@@ -343,6 +343,33 @@ class TranslateServiceTest {
         assertEquals("Hello world x", box.text.toString())
     }
 
+    @Test fun `el traductor acaba de cerrarse mientras se busca un emoji`() {
+        val ready = System.currentTimeMillis() + 10_000
+        var emojis: Emojis? = null
+        Emojis.load(service) { emojis = it }
+        while (emojis == null && System.currentTimeMillis() < ready) { Thread.sleep(20); idle(1) }
+        translator.instant = false
+        translate()
+        type("hola")
+        answer()
+        click("Cerrar la traducción")
+        assertNotNull(opened)
+        service.show(Place.EMOJI); idle()
+        click("Buscar emojis")
+        val search = deck.bar as EmojiSearchBar
+        type("so")
+        while (translator.waiting.isNotEmpty()) answer()
+        assertNull(opened)
+        assertEquals("Hello", box.text.toString())
+        type("l")
+        assertTrue("el buscador sigue ahí", deck.bar === search)
+        assertEquals("sol", search.field.text)
+        service.show(Place.KEYS); idle()
+        assertNull(deck.bar)
+        type(" x")
+        assertEquals("Hello x", box.text.toString())
+    }
+
     @Test fun `cerrar no espera para siempre`() {
         translator.instant = false
         translate()
@@ -646,6 +673,36 @@ class TranslateServiceTest {
         click("Cancelar")
         assertNotNull(label("datos móviles"))
         assertTrue(translator.waiting.isEmpty())
+    }
+
+    @Test fun `lo que espera al wifi lo sigue diciendo al volver a abrir`() {
+        translator.installed -= "es"
+        translator.network = Network.METERED
+        translate()
+        click("Esperar wifi")
+        translator.percent = null
+        translate()
+        assertNull(bar)
+        translate()
+        assertEquals(setOf("es") to true, translator.downloads.last())
+        assertNotNull(label("en cuanto haya wifi"))
+    }
+
+    @Test fun `el aviso de gastar datos se lee entero`() {
+        translator.installed -= "es"
+        translator.network = Network.METERED
+        for (scale in listOf(1f, 1.3f)) {
+            RuntimeEnvironment.setQualifiers("+w360dp")
+            RuntimeEnvironment.setFontScale(scale)
+            service.onConfigurationChanged(Configuration(service.resources.configuration))
+            focus(Box())
+            translate()
+            repeat(2) { idle(); layout() }
+            val note = (label("datos móviles") as android.widget.TextView).layout
+            assertEquals("letra a $scale", 0, (0 until note.lineCount).sumOf(note::getEllipsisCount))
+            picture("traducir-datos-360-$scale")
+            translate()
+        }
     }
 
     @Test fun `sin red y sin sitio se dice`() {

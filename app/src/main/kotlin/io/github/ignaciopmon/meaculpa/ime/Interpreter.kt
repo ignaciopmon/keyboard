@@ -274,7 +274,7 @@ class Interpreter(
             when {
                 models == null -> state = State.Failed(Trouble.OTHER, emptySet())
                 models.isEmpty() -> state = State.Ready
-                translator.isDownloading(models) -> return@missing fetch(models, false)
+                translator.isDownloading(models) -> return@missing fetch(models, models.any { it in patient })
                 else -> state = State.Missing(models)
             }
             if (state == State.Ready) pump() else if (closing) end()
@@ -297,6 +297,7 @@ class Interpreter(
     private fun fetch(models: Set<String>, onlyWifi: Boolean) {
         val waiting = State.Downloading(models, onlyWifi)
         state = waiting
+        if (onlyWifi) patient += models else patient -= models
         listener?.onChange()
         translator.download(models, onlyWifi) { trouble ->
             if (state !== waiting || closed) return@download
@@ -385,6 +386,8 @@ class Interpreter(
         private const val RECENT = 3
         /** Lo que se espera a la última traducción antes de cerrar de todos modos. */
         private const val PATIENCE = 2_500L
+        /** Idiomas que se pidió bajar solo con wifi: al volver a abrir el traductor siguen esperándolo. */
+        private val patient = HashSet<String>()
 
         /** Texto normal: ni contraseñas ni números, fechas o teléfonos. */
         fun allows(info: EditorInfo) = !EditorTarget.isPassword(info) &&

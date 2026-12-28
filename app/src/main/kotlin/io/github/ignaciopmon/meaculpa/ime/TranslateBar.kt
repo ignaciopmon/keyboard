@@ -337,10 +337,8 @@ private class PhraseView(context: Context, private val desk: Desk, private val i
 /** El aviso de que falta un idioma, cómo va su descarga o qué ha fallado. */
 @SuppressLint("ViewConstructor")
 private class NoteView(private val ui: Ui, private val desk: Desk, private val interpreter: Interpreter) : LinearLayout(ui.context) {
-    private val text = ui.text("", 13.5f, desk.palette.text).apply {
-        maxLines = 2
-        ellipsize = TextUtils.TruncateAt.END
-    }
+    /** Sin tope de líneas: lo que se cortaría es cuánto se va a gastar. */
+    private val text = ui.text("", 13.5f, desk.palette.text)
     private val second = button(false)
     private val main = button(true)
     private val track = Paint(Paint.ANTI_ALIAS_FLAG).apply { strokeWidth = ui.dp(3).toFloat(); strokeCap = Paint.Cap.ROUND }
