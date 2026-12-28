@@ -24,6 +24,10 @@ class Expectation(val dictionary: Dictionary, private val context: ContextModel?
         for (i in 0 until found) each(nodes[i], scores[i])
     }
 
+    /** Lo que hay antes, con los números de [context]. */
+    private var first = -1
+    private var second = -1
+
     fun look(before: Before) {
         for (i in 0 until count) {
             val n = touched[i]
@@ -42,7 +46,9 @@ class Expectation(val dictionary: Dictionary, private val context: ContextModel?
         }
         var rest = 1.0
         if (context != null) {
-            rest = context.successors(context.id(before.first, dictionary), context.id(before.second, dictionary)) { line, p ->
+            first = context.id(before.first, dictionary)
+            second = context.id(before.second, dictionary)
+            rest = context.successors(first, second) { line, p ->
                 val node = dictionary.nodeOf(line)
                 raise(node, p)
                 propose(node, p)
@@ -64,6 +70,12 @@ class Expectation(val dictionary: Dictionary, private val context: ContextModel?
         }
     }
 
+    /** Frecuencia que tiene aquí la palabra de [node] para cualquiera, sin contar lo que suele escribir esta persona. */
+    internal fun common(node: Int): Int {
+        val p = context?.probability(first, second, dictionary.lineOf(node))
+        return maxOf(dictionary.freq[node].toInt(), if (p == null) 0 else scaled(p))
+    }
+
     /** Frecuencia de [second] justo detrás de [first] (nodos), en la escala de [freq]. */
     internal fun after(first: Int, second: Int): Int {
         val alone = dictionary.freq[second].toInt()
@@ -74,9 +86,11 @@ class Expectation(val dictionary: Dictionary, private val context: ContextModel?
     /** Probabilidad que tiene ahora la palabra que acaba en [node]. */
     private fun value(node: Int) = if (freq[node] < 0) 0.0 else Math.pow(10.0, freq[node] / 100.0 - 9)
 
+    private fun scaled(probability: Double) = (100 * (9 + log10(probability))).toInt().coerceIn(0, 900)
+
     private fun raise(node: Int, probability: Double) {
         if (node <= 0 || dictionary.freq[node] < 0) return
-        val f = (100 * (9 + log10(probability))).toInt().coerceIn(0, 900).toShort()
+        val f = scaled(probability).toShort()
         if (f <= freq[node]) return
         val extra = (Math.pow(10.0, f / 100.0) - Math.pow(10.0, freq[node] / 100.0)).toFloat()
         freq[node] = f

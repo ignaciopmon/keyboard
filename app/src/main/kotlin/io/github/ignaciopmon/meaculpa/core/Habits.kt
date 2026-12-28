@@ -4,7 +4,8 @@ import kotlin.math.ln
 
 /**
  * Cómo escribe esta persona: qué palabras usa, cuál pone detrás de cuál y en qué se suele equivocar.
- * Todo son recuentos que se van apagando, para seguir los cambios de costumbres.
+ * Todo son recuentos que se van apagando, para seguir los cambios de costumbres. Solo se cambian en el
+ * hilo principal; el candado es para quien los lee desde otro al guardarlos.
  */
 class Habits {
     val words = HashMap<String, Float>()
@@ -26,7 +27,7 @@ class Habits {
     enum class Slip(val chance: Float) { MISSING(0.0067f), EXTRA(0.0067f), DOUBLED(0.05f), SWAPPED(0.018f) }
 
     /** Se ha escrito [word] detrás de [before]. */
-    fun saw(word: String, before: Before) {
+    @Synchronized fun saw(word: String, before: Before) {
         val w = word.lowercase()
         words[w] = (words[w] ?: 0f) + 1f
         val next = pairs.getOrPut(before.first) { HashMap(4) }
@@ -43,9 +44,11 @@ class Habits {
     }
 
     /** Lo escrito como [typed] ha acabado siendo [meant]. */
-    fun fixed(typed: String, meant: String, sure: Boolean) {
+    @Synchronized fun fixed(typed: String, meant: String, sure: Boolean) {
         val from = typed.lowercase()
-        val to = if (meant.drop(1).any(Char::isUpperCase)) meant else meant.lowercase()
+        // "iPhone" lleva sus mayúsculas; con todo en mayúsculas, no se sabe cuáles son suyas.
+        val shouting = typed.length > 1 && typed.none(Char::isLowerCase)
+        val to = if (!shouting && meant.drop(1).any(Char::isUpperCase)) meant else meant.lowercase()
         if (from == to.lowercase() || from.length < 2) return
         if (sure) {
             val list = fixes.getOrPut(from) { HashMap(2) }
@@ -56,7 +59,7 @@ class Habits {
     }
 
     /** No quería que [typed] pasara a ser [offered]. */
-    fun refused(typed: String, offered: String) {
+    @Synchronized fun refused(typed: String, offered: String) {
         fixes.getOrPut(typed.lowercase()) { HashMap(2) }[offered.lowercase()] = -1f
         undone++
         version++
@@ -99,7 +102,7 @@ class Habits {
     }
 
     /** Olvida una palabra: ni se propone ni pesa. */
-    fun forget(word: String) {
+    @Synchronized fun forget(word: String) {
         val w = word.lowercase()
         words.remove(w)
         for (list in pairs.values) list.remove(w)
@@ -109,12 +112,12 @@ class Habits {
         version++
     }
 
-    fun forgetFix(typed: String) {
+    @Synchronized fun forgetFix(typed: String) {
         fixes.remove(typed.lowercase())
         version++
     }
 
-    fun clear() {
+    @Synchronized fun clear() {
         words.clear(); pairs.clear(); fixes.clear(); slips.fill(0f)
         letters = 0f; kept = 0f; undone = 0f; total = 0f
         version++

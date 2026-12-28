@@ -113,6 +113,7 @@ class Brain private constructor(private val context: Context) {
 
     init {
         for (profile in listOf(portrait, landscape)) load(profile)
+        if (portrait.dirty || landscape.dirty) main.post { saveNow() }
         loadDictionaries()
     }
 
@@ -209,7 +210,7 @@ class Brain private constructor(private val context: Context) {
         if (personalReady || !context.getSystemService(UserManager::class.java).isUserUnlocked) return
         personalReady = true
         runCatching {
-            if (!personalFile.exists()) return
+            if (!personalFile.exists()) return@runCatching
             val json = JSONObject(personalFile.readText())
             val words = json.getJSONObject("words")
             for (word in words.keys()) words.getInt(word).let { if (it >= KEEP_AFTER) personalWords[word] = it }
@@ -315,6 +316,10 @@ class Brain private constructor(private val context: Context) {
     /** Palabras que no están en ningún diccionario y ya son tuyas. */
     fun ownWords(): List<String> = personalWords.filterValues { it >= KEEP_AFTER }.keys.sortedBy { it.lowercase() }
 
+    /** Lo que se cambia sin preguntar, con la misma regla que al escribir. */
+    fun ownFixes(): List<Pair<String, String>> =
+        (habits.fixes.keys - rejected).mapNotNull { from -> habits.fix(from, knows(from))?.let { from to it } }.sortedBy { it.first }
+
     fun forgetFix(typed: String) {
         habits.forgetFix(typed)
         saveHabits()
@@ -350,8 +355,8 @@ class Brain private constructor(private val context: Context) {
         main.removeCallbacks(save)
         if (personalReady && habits.version != savedHabits) {
             savedHabits = habits.version
-            val json = Codec.encode(habits).toString()
-            worker.execute { write(habitsFile, json) }
+            // Tras meses de uso pasarlas a texto lleva su tiempo, y esto ocurre al esconder el teclado.
+            worker.execute { write(habitsFile, synchronized(habits) { Codec.encode(habits).toString() }) }
         }
         for (profile in listOf(portrait, landscape)) {
             if (!profile.dirty) continue
@@ -377,7 +382,11 @@ class Brain private constructor(private val context: Context) {
             val json = JSONObject(file.readText())
             Codec.decode(json, profile)
             // La 1.1 no apuntaba el tamaño de las teclas, que eran más bajas que las de ahora.
-            if (json.getInt("version") == 1) profile.measured(0f, oldRowHeight(profile === landscape))
+            // Se guarda ya: en horizontal puede tardar en usarse, y para entonces los ajustes serían otros.
+            if (json.getInt("version") == 1) {
+                profile.measured(0f, oldRowHeight(profile === landscape))
+                profile.dirty = true
+            }
         }.onFailure {
             Log.e(TAG, "No se puede leer lo aprendido (${profile.name}); se empieza de cero", it)
             profile.clear()

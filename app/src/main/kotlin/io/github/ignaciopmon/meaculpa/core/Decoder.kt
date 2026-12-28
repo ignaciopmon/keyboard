@@ -6,6 +6,8 @@ class Source(val dictionary: Dictionary, val penalty: Int = 0, val personal: Boo
     internal val best get() = view?.best ?: dictionary.best
     internal val mass get() = view?.mass ?: dictionary.mass
     fun frequency(word: String): Int = dictionary.node(word).let { if (it <= 0) -1 else freq[it].toInt() }
+    /** Como [frequency], pero para cualquiera: sin las costumbres de esta persona. */
+    fun common(word: String): Int = dictionary.node(word).let { if (it <= 0) -1 else view?.common(it) ?: dictionary.freq[it].toInt() }
 }
 
 /**
@@ -171,10 +173,7 @@ class Decoder(
         for (source in sources) search(source, typed, taps, costs, found, next, split = known == null)
         val ranked = found.values.sortedBy { it.score }
 
-        // Con dos idiomas manda el que más la usa: "world" no es un apellido por estar en español
-        // con mayúscula. Las palabras propias no cuentan: quizá se escribieron en mayúsculas.
-        val spelled = sources.filter { !it.personal && it.dictionary.frequency(lower) >= 0 }
-            .maxByOrNull { it.dictionary.frequency(lower) - it.penalty }?.dictionary?.spelling(lower)
+        val spelled = spelling(lower)
         val accented = lower.any { Letters.base(it) != it }
 
         // Lo que costaría que la palabra fuera justo lo tecleado.
@@ -184,11 +183,15 @@ class Decoder(
         // La misma palabra con su tilde: "comio" es "comió" aunque "como" sea más corriente.
         val sameLetters = ranked.firstOrNull { !it.completion && Letters.fold(it.word) == Letters.fold(lower) }
         val shouting = typed.length > 1 && typed.all(Character::isUpperCase)
+        // La mayúscula del principio de la frase la pone el teclado; en medio, es de un nombre.
+        val name = !shouting && typed.length > 1 && Character.isUpperCase(typed[0]) && !before.first.startsWith("<")
         val correction = when {
             // Con solo las palabras propias, sin diccionario, todo lo demás parecería una errata.
             sources.all { it.personal } || lower in untouchable -> null
+            // En portugués "é" y "à" son palabras aunque no vengan en la lista.
+            accented && typed.length == 1 -> null
             // Lo que ya ha corregido a mano varias veces no hay que adivinarlo.
-            fix != null -> fix
+            fix != null -> fix.split(' ').joinToString(" ") { if (it.any(Character::isUpperCase)) it else spelling(it) ?: it }
             best == null -> null
             // Una palabra que existe solo se cambia por su versión con tilde o, si algún toque
             // cayó justo en la frontera entre dos teclas, por otra muchísimo más corriente.
@@ -203,7 +206,10 @@ class Decoder(
                     lower.endsWith('o') && it.lowercase() == lower.dropLast(1) + 'ó' -> if (mine) return@takeIf false else PAST_MARGIN
                     else -> if (lower.endsWith('o') && before.first in CLITICS) KNOWN_MARGIN else ACCENT_MARGIN
                 }
-                it.lowercase() != lower && best.score + margin + caution < literal + rarity(known)
+                // Que hoy haya escrito "él vino" no dice si ahora es "el coche" o "él", ni "caso" que no sea
+                // "cazo": lo que suele poner sirve para dejar lo tecleado, no para cambiarlo por otra palabra.
+                val score = best.score + rarity(likely(it, Source::common)) - rarity(likely(it, Source::frequency))
+                it.lowercase() != lower && score + margin + caution < literal + rarity(known)
             } ?: spelled?.takeIf { it != lower }
             sameLetters != null -> best.takeIf { letters(it.word) == letters(lower) && it.score + KNOWN_MARGIN < sameLetters.score }?.word ?: sameLetters.word
             // En mayúsculas, lo que no está en el diccionario suele ser una sigla: "SEPE", "VOX".
@@ -211,7 +217,10 @@ class Decoder(
             // Mejor dejar en paz las abreviaturas ("ubi", "xq") y los alargamientos ("holaaa").
             // Tampoco las comillas simples ("'hola'") ni los posesivos.
             lower in chat || isStretched(lower) || '\'' in lower -> null
-            best.score + MARGIN + caution + brevity(lower, best.word) < literal + rarity(unknownFrequency(typed.length)) -> best.word
+            // "He visto a Enzo" no es "a eso": un nombre solo se cambia por otro, y con más motivo.
+            name && best.word.none(Character::isUpperCase) -> null
+            best.score + MARGIN + caution + brevity(lower, best.word) + (if (name) NAME_MARGIN else 0f) <
+                literal + rarity(unknownFrequency(typed.length)) -> best.word
             else -> null
         }?.let { Letters.matchCase(it, typed) }?.takeIf { it != typed }
 
@@ -230,9 +239,9 @@ class Decoder(
 
     /**
      * "ro o" → "robó": el dedo dio en la barra en vez de en una letra. [typed] trae el espacio y [apart]
-     * es lo improbables que son las dos partes por separado. Hay que llamar antes a [look] con lo anterior.
+     * es lo improbables que son las dos partes por separado; [first] y [second], lo que había antes de cada una.
      */
-    fun join(typed: String, taps: List<Tap?>, apart: Float): String? {
+    fun join(typed: String, taps: List<Tap?>, apart: Float, first: Before, second: Before): String? {
         val at = typed.indexOf(' ')
         val tap = taps.getOrNull(at)
         if (tap == null || typed.length !in 4..24 || spaceKey < 0) return null
@@ -240,11 +249,27 @@ class Decoder(
         val space = geometry.cost(spaceKey, tap.x, tap.y) + WIDE
         // Un toque en plena barra no se discute.
         if (costs[at].min() > space + 5f) return null
+        look(first)
         val found = HashMap<String, Candidate>()
         for (source in sources) if (!source.personal) search(source, typed, taps, costs, found, DoubleArray(alphabet.size + 1), split = false)
-        val best = found.values.filter { !it.completion && !isRude(it.word) }.minByOrNull { it.score } ?: return null
+        look(second)
+        // El espacio puede sobrar o ser una letra, pero lo demás no se tira: "salgo d trabajar" no es "salgo
+        // trabajar". Y una abreviatura suelta es una palabra, no la letra que le falta a la de al lado.
+        val least = if (typed.lowercase().split(' ').any { it in chat }) typed.length else typed.length - 1
+        val best = found.values.filter { !it.completion && !isRude(it.word) && letters(it.word) >= least }.minByOrNull { it.score } ?: return null
         return Letters.matchCase(best.word, typed).takeIf { best.score + JOIN_MARGIN + caution < apart + space }
     }
+
+    /** Lo corriente que es [word] en el idioma en el que más lo es, o −1. */
+    private inline fun likely(word: String, read: Source.(String) -> Int) =
+        sources.maxOf { s -> s.read(word).let { if (it < 0) -1 else it - s.penalty } }
+
+    /**
+     * [word] con sus mayúsculas. Con dos idiomas manda el que más la usa: "world" no es un apellido
+     * por estar en español con mayúscula. Las palabras propias no cuentan: quizá se escribieron en mayúsculas.
+     */
+    private fun spelling(word: String) = sources.filter { !it.personal && it.dictionary.frequency(word) >= 0 }
+        .maxByOrNull { it.dictionary.frequency(word) - it.penalty }?.dictionary?.spelling(word)
 
     private fun isRude(word: String) = word.lowercase().let { it in rude && (habits?.words?.get(it) ?: 0f) < 2f }
 
@@ -496,6 +521,7 @@ class Decoder(
         private const val ACCENT_MARGIN = 0.5f
         private const val PAST_MARGIN = 1.2f
         private const val KNOWN_MARGIN = 2.5f
+        private const val NAME_MARGIN = 2.5f
         private const val TWO_WORDS = 3f
         private const val JOIN_MARGIN = 2f
         private const val MISSING_SPACE = 4.5f
