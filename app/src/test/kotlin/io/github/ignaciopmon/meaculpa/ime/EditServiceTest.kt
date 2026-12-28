@@ -45,6 +45,8 @@ class EditServiceTest {
     private fun pass(ms: Long) = shadowOf(Looper.getMainLooper()).idleFor(Duration.ofMillis(ms))
 
     @Before fun prepare() {
+        // El cerebro, con sus ajustes, es el mismo en todas las pruebas.
+        Brain.get(org.robolectric.RuntimeEnvironment.getApplication()).settings.prefs.edit().clear().commit()
         activity = Robolectric.buildActivity(Activity::class.java).setup().windowFocusChanged(true).get()
         field = object : EditText(activity) {
             override fun onKeyDown(code: Int, event: KeyEvent) =

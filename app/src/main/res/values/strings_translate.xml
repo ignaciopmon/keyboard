@@ -1,0 +1,33 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <string name="translate_hint">Escribe aquí para traducir</string>
+    <string name="translate_from">Traducir de</string>
+    <string name="translate_to">Traducir a</string>
+    <string name="translate_swap">Intercambiar los idiomas</string>
+    <string name="translate_close">Cerrar la traducción</string>
+    <string name="translate_clear">Vaciar</string>
+    <string name="translate_back">Volver</string>
+    <string name="translate_to_get">%1$s, sin bajar</string>
+    <!-- Atribución que piden las condiciones de ML Kit. -->
+    <string name="translate_credit">Traducción de Google en tu móvil</string>
+    <string name="translate_credit_short">Traducción de Google</string>
+
+    <!-- %1$s: «español ↔ inglés»; %2$d: megas. -->
+    <string name="translate_get">Bajar %1$s (≈%2$d\u00A0MB)</string>
+    <string name="translate_get_metered">Bajar %1$s gastará ≈%2$d\u00A0MB de datos móviles</string>
+    <string name="translate_get_offline">Conéctate para bajar %1$s (≈%2$d\u00A0MB)</string>
+    <string name="translate_download">Bajar</string>
+    <string name="translate_only_wifi">Esperar wifi</string>
+    <string name="translate_downloading">Bajando %1$s… %2$d %%</string>
+    <string name="translate_installing">Preparando %1$s…</string>
+    <string name="translate_waiting">Esperando conexión para bajar %1$s</string>
+    <string name="translate_waiting_wifi">Se bajará en cuanto haya wifi</string>
+    <string name="translate_cancel">Cancelar</string>
+    <string name="translate_retry">Reintentar</string>
+    <string name="translate_no_network">Sin conexión: no he podido bajarlo</string>
+    <string name="translate_no_space">No cabe: hacen falta unos %1$d\u00A0MB libres</string>
+    <string name="translate_not_downloaded">No he podido bajarlo</string>
+    <string name="translate_failed">No he podido traducirlo</string>
+    <string name="translate_not_here">Aquí no se puede traducir</string>
+    <string name="translate_locked">Desbloquea el móvil para traducir</string>
+</resources>

@@ -20,6 +20,7 @@ import android.view.inputmethod.BaseInputConnection
 import android.view.inputmethod.EditorInfo
 import android.view.inputmethod.InputConnection
 import android.widget.TextView
+import org.junit.After
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
 import org.junit.Assert.assertNotNull
@@ -67,6 +68,7 @@ class VoiceServiceTest {
 
     @Before fun prepare() {
         activity = Robolectric.buildActivity(Activity::class.java).setup().get()
+        Translator.replace(FakeTranslator())
         ShadowSpeechRecognizer.reset()
         ShadowSpeechRecognizer.setIsOnDeviceRecognitionAvailable(true)
         val brain = Brain.get(activity)
@@ -82,6 +84,8 @@ class VoiceServiceTest {
         Emojis.load(activity) { emojis = it }
         while (emojis == null && System.currentTimeMillis() < ready) { Thread.sleep(20); pass(1) }
     }
+
+    @After fun close() = Translator.replace(null)
 
     /** Como el campo de una app: agrupa los cambios y avisa de ellos un poco más tarde. */
     private inner class AppField : BaseInputConnection(View(activity), true) {
@@ -259,10 +263,12 @@ class VoiceServiceTest {
         search(); type("sol")
         press((deck.bar as EmojiSearchBar).results.first())
         service.show(Place.KEYS)
-        assertEquals("☀️", (deck.bar as TranslateBar).field.text)
-        service.run(Shortcut.TRANSLATE)
+        pass(20)
+        assertTrue(deck.bar is TranslateBar)
+        assertEquals("Unos☀️ dos ", text.toString())
+        service.run(Shortcut.TRANSLATE); pass(20)
         assertNull(deck.bar)
-        assertEquals("Unos dos ", text.toString())
+        assertEquals("Unos☀️ dos ", text.toString())
     }
 
     @Test fun `cambiar un ajuste mientras se busca no saca las teclas del buscador`() {

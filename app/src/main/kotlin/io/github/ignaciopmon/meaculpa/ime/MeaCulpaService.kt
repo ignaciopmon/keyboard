@@ -33,8 +33,9 @@ class MeaCulpaService : InputMethodService(), KeyboardController.Host, StripView
     private var deck: KeyboardDeck? = null
     private var stage: DeckStage? = null
     private val panels = HashMap<Place, Panel>()
-    private var translation: TranslateBar? = null
+    private var translation: Interpreter? = null
     private var emojiSearch: EmojiSearchBar? = null
+    private var started: EditorInfo? = null
     override lateinit var editing: Editing
         private set
     private lateinit var dictation: Dictation
@@ -48,8 +49,8 @@ class MeaCulpaService : InputMethodService(), KeyboardController.Host, StripView
         if (name in Settings.PLACING) {
             stage?.arrange(isInputViewShown)
             dressStrip()
-        } else if (name !in Settings.EMOJI_KEYS && isInputViewShown) {
-            if (painted != palette()) restyle() else if (translation == null && emojiSearch == null) controller.settingsChanged(target.position)
+        } else if (name !in Settings.EMOJI_KEYS && name?.startsWith("translate") != true && isInputViewShown) {
+            if (painted != palette()) restyle() else if (emojiSearch == null) resume()
             dressStrip()
         }
     }
@@ -118,7 +119,13 @@ class MeaCulpaService : InputMethodService(), KeyboardController.Host, StripView
 
     private fun restyle() {
         setInputView(onCreateInputView())
-        if (isInputViewShown) controller.settingsChanged(target.position)
+        if (isInputViewShown) resume()
+    }
+
+    /** Vuelve a prepararlo todo sin salir de lo que se estaba escribiendo. */
+    private fun resume() {
+        controller.settingsChanged(target.position)
+        if (translation != null) typeInBar()
     }
 
     override fun onCreateInputView(): View {
@@ -126,7 +133,6 @@ class MeaCulpaService : InputMethodService(), KeyboardController.Host, StripView
         painted = palette
         dictation.stop()
         endEmojiSearch()
-        endTranslation()
         panels.clear()
         val deck = KeyboardDeck(this, palette)
         this.deck = deck
@@ -138,6 +144,7 @@ class MeaCulpaService : InputMethodService(), KeyboardController.Host, StripView
         val stage = DeckStage(this, deck, palette, settings)
         this.stage = stage
         stage.onTall = ::fitWindow
+        translation?.let(::showBar)
         dressStrip()
         paintNavigationBar(palette)
         return stage
@@ -221,13 +228,17 @@ class MeaCulpaService : InputMethodService(), KeyboardController.Host, StripView
         // cuanto se sepa, Android vuelve a llamar.
         if (info == null) return
         if (painted != palette()) setInputView(onCreateInputView())
-        endTranslation()
+        // Al enviar un mensaje, al girar… se vuelve a empezar en el mismo campo: la traducción sigue abierta.
+        val same = restarting || info === started
+        started = info
+        if (!same || !Interpreter.allows(info)) endTranslation(write = false)
         show(Place.KEYS)
         if (!restarting) stage?.resizing = false
         stage?.arrange(false)
         dressStrip()
         val landscape = resources.configuration.orientation == Configuration.ORIENTATION_LANDSCAPE
         controller.start(traits(info), target.position, landscape, firstPage(info), EditorTarget.action(info))
+        translation?.let { it.reattach(); typeInBar() }
         clips.look()
         chip.offer()
         dictation.resume()
@@ -270,10 +281,14 @@ class MeaCulpaService : InputMethodService(), KeyboardController.Host, StripView
         // Con el teclado escondido también hay que saber por dónde va el cursor.
         val foreign = target.observe(oldStart, oldEnd, start, end)
         (deck?.panel as? EditPanel)?.refresh()
-        if (!foreign || !isInputViewShown) return
-        dictation.leave()
-        endEmojiSearch()
-        translation?.restart() ?: controller.cursorMoved(start, start != end)
+        if (!isInputViewShown) return
+        if (foreign) {
+            dictation.leave()
+            endEmojiSearch()
+        }
+        val open = translation
+        if (open != null) open.observe(foreign, start, end, composingStart, composingEnd)
+        else if (foreign) controller.cursorMoved(start, start != end)
     }
 
     /** En horizontal también se ve la app: nada de editor a pantalla completa. */
@@ -308,7 +323,7 @@ class MeaCulpaService : InputMethodService(), KeyboardController.Host, StripView
             Shortcut.EMOJI -> show(Place.EMOJI)
             Shortcut.TRANSLATE -> {
                 show(Place.KEYS)
-                if (translation == null) startTranslation() else endTranslation()
+                translation?.close() ?: startTranslation()
             }
             Shortcut.UNDO -> {
                 show(Place.KEYS)
@@ -347,6 +362,7 @@ class MeaCulpaService : InputMethodService(), KeyboardController.Host, StripView
         if (action != Edit.SELECT) {
             // La palabra a medias se da por escrita: si siguiera en curso, lo pegado se mezclaría con ella.
             deck?.keys?.flush()
+            // Copiar, deshacer, mover el cursor… es sobre el texto de la app: lo traducido se da por escrito.
             translation?.restart() ?: controller.settle(target.position)
         }
         editing.perform(action)
@@ -369,21 +385,51 @@ class MeaCulpaService : InputMethodService(), KeyboardController.Host, StripView
             .putExtra(MainActivity.SECTION, section),
     )
 
+    // --- Traducir ----------------------------------------------------------------------------------
+
     private fun startTranslation() {
-        val bar = TranslateBar(this, this, object : TranslateBar.Listener {
-            override fun onTranslation(text: String, done: Boolean) = if (done) target.commit(text) else target.compose(text)
-            override fun onCloseTranslation() = endTranslation()
-        })
-        translation = bar
-        deck?.bar = bar
-        controller.redirect(bar.field)
+        val info = editor ?: return
+        if (!Interpreter.allows(info)) return say(getString(R.string.translate_not_here))
+        // Los idiomas bajados están cifrados hasta el primer desbloqueo.
+        if (!getSystemService(UserManager::class.java).isUserUnlocked) return say(getString(R.string.translate_locked))
+        val opened = Interpreter(target, Translator.of(this), settings, { Triple(editor, target.position, target.hasSelection()) }) {
+            if (translation == null && isInputViewShown) controller.cursorMoved(target.position, false)
+        }
+        translation = opened
+        opened.listener = object : Interpreter.Listener {
+            override fun onChange() {
+                (deck?.bar as? TranslateBar)?.refresh()
+                if (emojiSearch != null) return
+                deck?.keys?.enterAction = if (opened.field.text.isBlank()) EditorTarget.action(editor) else EnterAction.DONE
+            }
+            override fun onFieldMoved() { if (emojiSearch == null) controller.cursorMoved(opened.field.cursor, false) }
+            override fun onLanguages() = typeInBar()
+            override fun onClosed() = endTranslation()
+        }
+        showBar(opened)
+        typeInBar()
         dressStrip()
     }
 
-    private fun endTranslation() {
-        val bar = translation ?: return
+    private fun showBar(opened: Interpreter) {
+        deck?.bar = TranslateBar(this, this, opened) { panel -> if (panel == null) show(Place.KEYS) else deck?.panel = panel }
+            .also { it.onTouched = ::onStripTouched }
+    }
+
+    /** Lo que se teclea va a la barra, y de ahí sale traducido hacia la app. */
+    private fun typeInBar() {
+        val opened = translation ?: return
+        controller.redirect(opened.field, known = opened.from in settings.languages)
+        opened.listener?.onFieldMoved()
+        opened.listener?.onChange()
+    }
+
+    private fun endTranslation(write: Boolean = true) {
+        val closed = translation ?: return
         translation = null
-        bar.restart()
+        closed.listener = null
+        closed.finish(write)
+        if (deck?.panel is LanguagePanel) show(Place.KEYS)
         deck?.bar = null
         controller.redirect(null, target.position)
         dressStrip()
@@ -406,8 +452,10 @@ class MeaCulpaService : InputMethodService(), KeyboardController.Host, StripView
     private fun endEmojiSearch() {
         if (emojiSearch == null) return
         emojiSearch = null
-        deck?.bar = translation
-        controller.redirect(translation?.field, target.position)
+        deck?.bar = null
+        val opened = translation ?: return controller.redirect(null, target.position)
+        showBar(opened)
+        typeInBar()
     }
 
     // --- La tira y las teclas ---------------------------------------------------------------------

@@ -1,0 +1,88 @@
+package io.github.ignaciopmon.meaculpa.ime
+
+import android.os.Looper
+import org.junit.Assert.assertEquals
+import org.junit.Assert.assertFalse
+import org.junit.Assert.assertTrue
+import org.junit.Test
+import org.junit.runner.RunWith
+import org.robolectric.RobolectricTestRunner
+import org.robolectric.RuntimeEnvironment
+import org.robolectric.Shadows.shadowOf
+import org.robolectric.annotation.Config
+
+@RunWith(RobolectricTestRunner::class)
+@Config(sdk = [26, 35])
+class TranslatorTest {
+    private fun polish(source: String, translation: String, language: String = "en") = Interpreter.polish(source, translation, language)
+
+    @Test fun `la mayuscula del principio es la de quien escribe`() {
+        assertEquals("hello friend", polish("hola amigo", "Hello friend"))
+        assertEquals("Hello friend", polish("Hola amigo", "hello friend"))
+        assertEquals("¿How are you?", polish("¿Cómo estás?", "¿how are you?"))
+        assertEquals("I want to go", polish("quiero ir", "I want to go"))
+        assertEquals("USA is far", polish("eeuu está lejos", "USA is far"))
+        assertEquals("Haus", polish("casa", "Haus", "de"))
+        assertEquals("İyi", polish("Bien", "iyi", "tr"))
+        assertEquals("2 houses", polish("2 casas", "2 houses"))
+        assertEquals("مرحبا", polish("Hola", "مرحبا", "ar"))
+    }
+
+    @Test fun `el punto final es el de quien escribe`() {
+        assertEquals("I'm going", polish("voy", "I'm going."))
+        assertEquals("I'm going.", polish("Voy.", "I'm going"))
+        assertEquals("Are you coming?", polish("¿Vienes?", "Are you coming"))
+        assertEquals("Are you coming?", polish("¿Vienes", "Are you coming?"))
+        assertEquals("at 5 p.m.", polish("a las 5 de la tarde", "at 5 p.m."))
+        assertEquals("well...", polish("bueno", "well..."))
+        assertEquals("well...", polish("bueno...", "well..."))
+        assertEquals("你好。", polish("Hola.", "你好", "zh"))
+        assertEquals("你好", polish("hola", "你好。", "zh"))
+        assertEquals("كيف حالك؟", polish("¿Qué tal?", "كيف حالك", "ar"))
+        assertEquals("", polish("hola", " "))
+    }
+
+    @Test fun `el espacio entre frases`() {
+        assertTrue(Interpreter.needsSpace("a", "Hello"))
+        assertTrue(Interpreter.needsSpace(".", "¿Qué"))
+        assertFalse(Interpreter.needsSpace("", "Hello"))
+        assertFalse(Interpreter.needsSpace(" ", "Hello"))
+        assertFalse(Interpreter.needsSpace("\n", "Hello"))
+        assertFalse(Interpreter.needsSpace("(", "Hello"))
+        assertFalse(Interpreter.needsSpace("a", ", y"))
+        assertFalse(Interpreter.needsSpace("好", "你好"))
+    }
+
+    /** Sin llegar a traducir: aquí no hay motor nativo, y sin R8 la biblioteca saldría a Internet. */
+    @Test fun `ML Kit arranca a mano y no guarda estadisticas`() {
+        val app = RuntimeEnvironment.getApplication()
+        assertTrue("el proveedor no debe estar en el manifiesto",
+            app.packageManager.getPackageInfo(app.packageName, android.content.pm.PackageManager.GET_PROVIDERS).providers.isNullOrEmpty())
+        val translator = MlKitTranslator(app)
+        assertEquals(59, translator.languages.size)
+        assertEquals("Afrikáans", translator.languages.first().name)
+        assertEquals("Español", translator.languages.first { it.code == "es" }.name)
+        assertTrue(translator.size(setOf("es")) in 30..45)
+        assertTrue(translator.languages.all { it.code == "en" || translator.size(setOf(it.code)) in 25..60 })
+
+        var missing: Set<String>? = null
+        translator.missing(setOf("es", "en", "fr")) { missing = it }
+        wait { missing != null }
+        assertEquals(setOf("es", "fr"), missing)
+
+        translator.rest()
+        Thread.sleep(500)
+        // La cola de estadísticas de la biblioteca, que existe pero debe estar vacía.
+        for (name in app.databaseList().filter { "datatransport" in it && "journal" !in it }) {
+            app.openOrCreateDatabase(name, 0, null).use { queue ->
+                queue.rawQuery("SELECT COUNT(*) FROM events", null).use { it.moveToFirst(); assertEquals("no se guarda ninguna", 0, it.getInt(0)) }
+            }
+        }
+    }
+
+    private fun wait(done: () -> Boolean) {
+        val deadline = System.currentTimeMillis() + 15_000
+        while (!done() && System.currentTimeMillis() < deadline) { Thread.sleep(10); shadowOf(Looper.getMainLooper()).idle() }
+        assertTrue("no ha contestado", done())
+    }
+}

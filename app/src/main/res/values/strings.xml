@@ -120,7 +120,9 @@
     <string name="words_remove">Quitar %1$s</string>
 
     <string name="section_privacy">Lo que guarda</string>
-    <string name="privacy_text">Todo se queda en el móvil. De tus toques guardo medias y recuentos por tecla. De tus palabras, cuáles usas, cuál sueles poner detrás de cuál y qué corriges, sin fechas ni dónde las escribiste (%1$d no están en el diccionario). En contraseñas y en modo incógnito no apunto nada. Internet solo se usa para bajar los idiomas del traductor cuando tú lo pides, y el micrófono, mientras dictas.</string>
+    <string name="privacy_text">Se queda en el móvil. De tus toques guardo medias y recuentos por tecla. De tus palabras, cuáles usas, cuál sueles poner detrás de cuál y qué corriges, sin fechas ni dónde las escribiste (%1$d no están en el diccionario). Lo que copias, una hora, salvo que lo fijes. En contraseñas y en modo incógnito no apunto nada.
+
+Internet solo se usa para bajar los idiomas del traductor cuando los pides. Al dictar escucha el reconocimiento de voz de tu móvil, que según el modelo puede enviar el audio a su fabricante.</string>
     <string name="forget_touch">Olvidar mis pulgares</string>
     <string name="forget_words">Olvidar mis palabras</string>
     <string name="forget_touch_ask">Las teclas volverán a su forma de fábrica y se perderá lo aprendido.</string>

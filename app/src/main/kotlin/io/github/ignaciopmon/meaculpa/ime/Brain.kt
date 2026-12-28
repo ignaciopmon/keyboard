@@ -216,13 +216,14 @@ class Brain private constructor(private val context: Context) {
             val list = json.getJSONArray("untouchable")
             for (i in 0 until list.length()) rejected += list.getString(i)
             json.optJSONArray("hidden")?.let { for (i in 0 until it.length()) banned += it.getString(i) }
-        }.onFailure { Log.e(TAG, "No se pueden leer las palabras propias", it) }
+        // Los errores de JSON llevan dentro el texto del archivo: solo se apunta de qué clase son.
+        }.onFailure { Log.e(TAG, "No se pueden leer las palabras propias: ${it.javaClass.simpleName}") }
         runCatching {
             if (habitsFile.exists()) Codec.decode(JSONObject(habitsFile.readText()), habits)
             // Quien viene de la 1.1 ya tenía palabras propias: cuentan como usadas.
             else for ((word, n) in personalWords) habits.words[word.lowercase()] = n.toFloat().coerceAtMost(20f)
         }.onFailure {
-            Log.e(TAG, "No se pueden leer las costumbres", it)
+            Log.e(TAG, "No se pueden leer las costumbres: ${it.javaClass.simpleName}")
             habits.clear()
         }
         savedHabits = habits.version

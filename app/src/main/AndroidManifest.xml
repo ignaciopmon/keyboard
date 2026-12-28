@@ -1,6 +1,18 @@
 <?xml version="1.0" encoding="utf-8"?>
-<!-- A propósito, sin permiso de Internet: lo que escribes no puede salir del móvil. -->
-<manifest xmlns:android="http://schemas.android.com/apk/res/android">
+<!--
+    Internet solo sirve para bajar los idiomas del traductor, y solo cuando se piden. Se traduce dentro
+    del móvil: lo que escribes no sale de él. Lo que la biblioteca de Google añade por su cuenta y no
+    hace falta para traducir se quita más abajo (y en proguard-rules.pro).
+-->
+<manifest xmlns:android="http://schemas.android.com/apk/res/android"
+    xmlns:tools="http://schemas.android.com/tools">
+
+    <uses-permission android:name="android.permission.INTERNET" />
+    <uses-permission android:name="android.permission.ACCESS_NETWORK_STATE" />
+
+    <!-- De androidx.core, para receptores que esta app no registra. -->
+    <permission android:name="${applicationId}.DYNAMIC_RECEIVER_NOT_EXPORTED_PERMISSION" tools:node="remove" />
+    <uses-permission android:name="${applicationId}.DYNAMIC_RECEIVER_NOT_EXPORTED_PERMISSION" tools:node="remove" />
 
     <!-- Solo para dictar; se pide al tocar el micrófono. -->
     <uses-permission android:name="android.permission.RECORD_AUDIO" />
@@ -18,7 +30,8 @@
         android:icon="@mipmap/ic_launcher"
         android:label="@string/app_name"
         android:supportsRtl="false"
-        android:theme="@style/App">
+        android:theme="@style/App"
+        tools:remove="android:appComponentFactory">
 
         <activity
             android:name=".app.MainActivity"
@@ -60,5 +73,15 @@
                 android:name="android.view.im"
                 android:resource="@xml/method" />
         </service>
+
+        <!-- Envío de estadísticas de uso: sin esto, la biblioteca las descarta. -->
+        <service android:name="com.google.android.datatransport.runtime.backends.TransportBackendDiscovery" tools:node="remove" />
+        <service android:name="com.google.android.datatransport.runtime.scheduling.jobscheduling.JobInfoSchedulerService" tools:node="remove" />
+        <receiver android:name="com.google.android.datatransport.runtime.scheduling.jobscheduling.AlarmManagerSchedulerBroadcastReceiver" tools:node="remove" />
+        <!-- ML Kit arranca al abrir el traductor (MlKitTranslator), no con cada proceso. -->
+        <provider android:name="com.google.mlkit.common.internal.MlKitInitProvider" android:authorities="${applicationId}.mlkitinitprovider" tools:node="remove" />
+        <provider android:name="androidx.startup.InitializationProvider" android:authorities="${applicationId}.androidx-startup" tools:node="remove" />
+        <!-- Pantalla de errores de los Servicios de Google Play, que aquí no se usan. -->
+        <activity android:name="com.google.android.gms.common.api.GoogleApiActivity" tools:node="remove" />
     </application>
 </manifest>

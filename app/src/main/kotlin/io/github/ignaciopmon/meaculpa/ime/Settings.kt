@@ -80,6 +80,8 @@ class Settings(context: Context) {
     var clipboardChip by flag("clipboardChip", true)
     var translateFrom by word("translateFrom", "es")
     var translateTo by word("translateTo", "en")
+    /** Últimos idiomas usados al traducir, separados por espacios. */
+    var translateRecent by word("translateRecent", "")
 
     /** Accesos en el orden elegido: los primeros [STRIP_SIZE] van en la tira y el resto en el menú. */
     var shortcuts: List<Shortcut>

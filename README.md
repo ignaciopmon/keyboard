@@ -38,7 +38,7 @@ Son dedos simulados: sirven para comparar versiones, no para prometer una cifra 
 
 - **Barra de accesos** que puedes ordenar: portapapeles, traducir, deshacer y rehacer, ajustes, edición de texto, emojis, una mano, cambiar tamaño, flotante, tema, incógnito y cambiar de teclado.
 - **Portapapeles** con historial: lo copiado dura una hora; lo fijado, hasta que lo borres.
-- **Traducir mientras escribes**, dentro del móvil. La primera vez hay que bajar cada idioma (unos 30 MB).
+- **Traducir mientras escribes**, dentro del móvil. La primera vez hay que bajar cada idioma (unos 36 MB).
 - **Dictado** con el reconocedor de voz que tenga el móvil.
 - **Emojis** con buscador, símbolos, teclado numérico y fila de números opcional.
 - Mantener pulsada una tecla da acentos y cifras; deslizar por la barra espaciadora mueve el cursor.
@@ -85,6 +85,6 @@ Sin configurar nada se firma con la clave de depuración de tu ordenador. Para q
 
 - Frecuencias de palabras de [wordfreq](https://github.com/rspeer/wordfreq) (datos CC BY-SA 4.0), filtradas con los diccionarios de hunspell. Los archivos de `app/src/main/assets/dict` se distribuyen también bajo CC BY-SA 4.0.
 - Qué palabra sigue a cuál (`assets/context`): recuentos sacados de [OpenSubtitles](https://www.opensubtitles.org) a través de [OPUS](https://opus.nlpl.eu/OpenSubtitles-v2018.php) (Lison y Tiedemann, 2016) y de [Tatoeba](https://tatoeba.org) (CC BY 2.0 FR). Las frases de las pruebas (`frases-*.txt`) son de Tatoeba, en minúsculas y sin puntuación.
-- Lista de emojis de [unicode-emoji-json](https://github.com/muan/unicode-emoji-json) (MIT).
+- Lista de emojis de [googlefonts/emoji-metadata](https://github.com/googlefonts/emoji-metadata) (Apache 2.0) y sus nombres en español de [CLDR](https://cldr.unicode.org) (Unicode License V3).
 - Traducción: ML Kit de Google, sujeta a [sus condiciones](https://developers.google.com/ml-kit/terms).
 - Letra [Google Sans Flex](https://fonts.google.com/specimen/Google+Sans+Flex) (OFL 1.1) e iconos Material Symbols (Apache 2.0); las licencias están en `assets/licenses`.

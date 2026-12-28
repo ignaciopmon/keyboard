@@ -137,9 +137,10 @@ class KeyboardController(
 
     /**
      * Lo que se teclea pasa a escribirse en [field] en vez de en la app; con null, vuelve a la app,
-     * con el cursor en [cursor].
+     * con el cursor en [cursor]. Sin [known], está en un idioma que el teclado no conoce: ni sugiere,
+     * ni corrige, ni aprende.
      */
-    fun redirect(field: LocalField?, cursor: Int = 0) {
+    fun redirect(field: LocalField?, cursor: Int = 0, known: Boolean = true) {
         logic.finish()
         target.to = field ?: app
         val last = lastStart
@@ -148,7 +149,11 @@ class KeyboardController(
             return
         }
         logic.start(
-            FieldTraits(suggest = settings.suggest || settings.correct, correct = settings.correct, learn = last?.traits?.learn != false && !settings.incognito),
+            FieldTraits(
+                suggest = known && (settings.suggest || settings.correct),
+                correct = known && settings.correct,
+                learn = known && last?.traits?.learn != false && !settings.incognito,
+            ),
             field.cursor,
         )
         turn(Page.LETTERS)
