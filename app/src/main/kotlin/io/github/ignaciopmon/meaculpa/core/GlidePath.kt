@@ -95,22 +95,28 @@ internal class GlidePath {
     private fun clock(n: Int) {
         val last = size - 1
         slow.fill(0f, 0, size)
+        pause.fill(0f, 0, size)
+        pace = 0f
+        val total = time[n - 1] - time[0]
+        if (last == 0 || total <= 0) return
         for (s in 0 until n - 1) {
             val end = far[s + 1]
             val rate = maxOf(0f, time[s + 1] - time[s]) / (end - far[s])
             var from = far[s]
-            while (from < end - 1e-6f) {
-                val i = minOf(last, ((from + step / 2) / step).toInt())
-                val to = if (i == last) end else minOf(end, maxOf((i + 0.5f) * step, from + 1e-5f))
-                slow[i] += rate * (to - from)
-                from = to
+            var i = minOf(last, (from / step + 0.5f).toInt())
+            while (true) {
+                val to = if (i == last) end else minOf(end, (i + 0.5f) * step)
+                if (to > from) { slow[i] += rate * (to - from); from = to }
+                if (i == last || to >= end) break
+                i++
             }
         }
-        val mean = maxOf(1f, time[n - 1] - time[0]) / size
-        pace = if (last > 0) ln(maxOf(0.2f, mean / step) / 60f) else 0f
+        val mean = total / size
+        // Más deprisa o más despacio que nadie que se haya visto, las redes dirían cualquier cosa.
+        pace = ln(mean / step / 60).coerceIn(-1.4f, 2.5f)
         for (i in 0..last) {
             // El primero y el último son medio trozo.
-            val own = slow[i] * if (last > 0 && (i == 0 || i == last)) 2f else 1f
+            val own = slow[i] * if (i == 0 || i == last) 2f else 1f
             slow[i] = ln((own + 0.05f * mean) / (1.05f * mean)).coerceIn(-2.5f, 2.5f)
         }
         for (i in 0..last) pause[i] = slow[i] - (slow[maxOf(0, i - 3)] + slow[minOf(last, i + 3)]) / 2

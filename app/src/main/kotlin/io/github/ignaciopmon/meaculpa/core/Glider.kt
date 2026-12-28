@@ -107,12 +107,15 @@ class Glider(
         val source = ByteArray(KEEP)
         val cost = FloatArray(KEEP)
         val mark = IntArray(KEEP)
-        var worst = 0
-            private set
+        private var worst = 0
+        /** A partir de aquí ya no interesa ninguna. */
+        val limit get() = if (size == KEEP) cost[worst] else NEVER
+
+        fun clear() { size = 0; worst = 0 }
 
         /** La casilla en la que se queda, o −1 si no interesa. */
         fun offer(n: Int, s: Int, c: Float): Int {
-            if (size == KEEP && c >= cost[worst]) return -1
+            if (c >= limit) return -1
             var i = 0
             while (i < size && (node[i] != n || source[i].toInt() != s)) i++
             if (i == size) { if (size < KEEP) size++ else i = worst } else if (c >= cost[i]) return -1
@@ -152,8 +155,16 @@ class Glider(
         var done = 0
         var trail: Trail? = null
         var points = 0
-        var last = 0
+        var lastX = 0f
+        var lastY = 0f
         var step = 0f
+
+        /** Si [t] es el trazo de la última vez con más puntos detrás. */
+        fun follows(t: Trail) = trail === t && t.size >= points && t.x[points - 1] == lastX && t.y[points - 1] == lastY && path.step == step
+
+        fun remember(t: Trail) {
+            trail = t; points = t.size; lastX = t.x[points - 1]; lastY = t.y[points - 1]; step = path.step
+        }
 
         /** Deshace el camino que lleva a la marca [m] en [letters] y [steps]; devuelve cuántas letras tiene. */
         fun retrace(m: Int): Int {
@@ -175,7 +186,8 @@ class Glider(
     private val keyY = FloatArray(GlideCosts.KEYS) { GlideCosts.NOWHERE }
 
     init {
-        val fits = strokes?.fit(layout)
+        // Sin la postura del momento: aquí la tuerce el último trazo y estorba más que ayuda.
+        val fits = strokes?.fit(layout, now = false)
         for (k in 0 until GlideCosts.KEYS) {
             val key = layout.keyFor(GlideCosts.letterOf(k)) ?: continue
             val fit = fits?.get(layout.keys.indexOf(key)) ?: KeyFit.FACTORY
@@ -198,8 +210,11 @@ class Glider(
     private fun search(d: Desk, trail: Trail, live: Boolean) {
         val path = d.path
         path.load(trail, live)
-        d.found.size = 0
-        if (path.size == 0) return
+        d.found.clear()
+        if (path.size == 0) {
+            d.now.clear()
+            return
+        }
         if (d.owner !== this) {
             d.owner = this
             d.trail = null
@@ -208,8 +223,7 @@ class Glider(
         d.costs.start(path)
         var i = 0
         if (live) {
-            val same = d.trail === trail && trail.size >= d.points && trail.at[d.points - 1] == d.last && path.step == d.step
-            if (!same) { d.done = 0; d.settled.clear(); d.settledMarks = 0 }
+            if (!d.follows(trail)) { d.done = 0; d.settled.clear(); d.settledMarks = 0 }
             d.now.set(d.settled)
             d.marks.size = d.settledMarks
             i = d.done
@@ -219,7 +233,7 @@ class Glider(
                 d.settled.set(d.now); d.settledMarks = d.marks.size
                 d.done = i
             }
-            d.trail = trail; d.points = trail.size; d.last = trail.at[trail.size - 1]; d.step = path.step
+            d.remember(trail)
         } else {
             d.now.clear()
             d.marks.size = 0
@@ -408,8 +422,8 @@ class Glider(
         val now = d.now
         for (t in 0 until now.size) {
             val s = now.source[t].toInt()
-            var cost = now.cost(t) + OPEN
-            if (d.found.size == KEEP && cost > d.found.cost[d.found.worst]) continue
+            var cost = now.cost(t)
+            if (cost >= d.found.limit) continue
             // La más corriente de las que empiezan así.
             var node = now.node[t]
             val f = best[s][node]
@@ -458,18 +472,16 @@ class Glider(
 
         /** [trail] resultó ser [word]: enseña a [strokes] por dónde pasa el dedo en cada letra. */
         fun teach(trail: Trail, word: String, layout: KeyLayout, strokes: TouchModel) {
-            val only = Dictionary.of(mapOf(word to COMMON))
+            val only = Dictionary.of(mapOf(word to 500))
             Glider(layout, listOf(Source(only)), strokes).learn(trail, strokes)
         }
 
-        private const val COMMON = 500
-        /** Lo que se le descuenta a una palabra que aún no se ha acabado de trazar, y por cada letra que le falta. */
-        private val OPEN = System.getProperty("open", "3").toFloat()
-        private val PER_LETTER = System.getProperty("perletter", "0.5").toFloat()
+        /** Mientras se traza, lo que cuesta cada letra que aún falta. */
+        private const val PER_LETTER = 0.5f
         /** Lo que se aparta el dedo de las teclas, de media, en un trazo que sí es de esa palabra; y en una letra. */
-        private val STRAY = System.getProperty("stray", "0.6").toFloat()
-        private val ASTRAY = System.getProperty("astray", "0.9").toFloat()
+        private const val STRAY = 0.7f
+        private const val ASTRAY = 1f
         /** Al pasar deslizando se apunta peor que al pulsar: cada letra enseña menos que un toque. */
-        private val PASSING = System.getProperty("passing", "0.4").toFloat()
+        private const val PASSING = 0.4f
     }
 }
