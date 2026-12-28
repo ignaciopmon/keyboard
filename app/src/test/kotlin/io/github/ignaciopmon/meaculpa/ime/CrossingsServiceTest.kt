@@ -372,6 +372,28 @@ class CrossingsServiceTest {
         assertEquals(narrow, brain.portrait.keyWidth, 0.1f)
     }
 
+    @Test fun `flotando se ve entero el boton de activar el portapapeles`() {
+        settings.floating = true
+        val cut = ArrayList<String>()
+        for (width in listOf(Settings.FLOAT_WIDTH, Settings.MIN_FLOAT_WIDTH)) {
+            settings.clipboard = false; settings.floatWidth = width; pass(600)
+            service.show(Place.CLIPBOARD); pass(300)
+            // El interruptor de arriba se llama igual: este es el que lo lleva escrito.
+            val button = views(deck).first { (it as? TextView)?.text?.toString() == "Activar portapapeles" }
+            val balloon = button.parent as View
+            if (button.height == 0 || button.bottom > balloon.height - balloon.paddingBottom) cut += "a $width % acaba en ${button.bottom} de ${balloon.height - balloon.paddingBottom}"
+            else {
+                val at = IntArray(2).also(button::getLocationInWindow)
+                val decor = service.window.window!!.decorView
+                for (action in listOf(MotionEvent.ACTION_DOWN, MotionEvent.ACTION_UP)) touch(decor, action, at[0] + button.width / 2f, at[1] + button.height / 2f)
+                pass(50)
+                assertTrue("a $width %", settings.clipboard)
+            }
+            service.show(Place.KEYS)
+        }
+        assertEquals(emptyList<String>(), cut)
+    }
+
     // --- Rehacer las vistas ---------------------------------------------------------------------------
 
     @Test fun `cambiar de tema con el portapapeles abierto no deja el panel viejo escuchando`() {
@@ -409,6 +431,9 @@ class CrossingsServiceTest {
         val clips = ReflectionHelpers.getField<ClipStore>(service, "clips")
         for (part in listOf(clips, ReflectionHelpers.getField<ClipChip>(service, "chip"))) ReflectionHelpers.setField(part, "now", SystemClock::uptimeMillis)
         until { ReflectionHelpers.getField(clips, "ready") }
+        settings.clipboard = false
+        service.show(Place.CLIPBOARD); picture("$name-00-portapapeles-apagado")
+        service.show(Place.KEYS); settings.clipboard = true
         for (text in listOf("Calle Mayor 12, 3.º B", "hola", "Un texto bastante largo que no cabe en una línea y hay que partir en varias para poder leerlo", "https://ejemplo.es/una/direccion")) {
             service.getSystemService(ClipboardManager::class.java).setPrimaryClip(ClipData.newPlainText(null, text)); pass(30)
         }

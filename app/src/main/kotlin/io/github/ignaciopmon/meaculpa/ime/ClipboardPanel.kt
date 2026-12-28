@@ -336,10 +336,15 @@ class ClipboardPanel(context: Context, private val desk: Desk, private val clips
             isBaselineAligned = false
             setWillNotDraw(false)
             setPadding(dp(20), dp(BEAK + 18), dp(20), dp(18))
-            addView(ui.column().apply {
-                addView(ui.text(context.getString(R.string.clip_off_title), 17f, ink, medium = true).apply { icon(R.drawable.ic_clipboard, ink, 23, 10) })
-                addView(body(context.getString(R.string.clip_off_text), ink), Ui.params(top = dp(8)))
-            }, if (wide) LinearLayout.LayoutParams(0, WRAP_CONTENT, 1f) else Ui.params())
+            // Flotando o con el teclado bajo no cabe todo: se desplaza el texto, y el botón está siempre a la vista.
+            addView(ScrollView(context).apply {
+                isVerticalScrollBarEnabled = false
+                isVerticalFadingEdgeEnabled = true
+                addView(ui.column().apply {
+                    addView(ui.text(context.getString(R.string.clip_off_title), 17f, ink, medium = true).apply { icon(R.drawable.ic_clipboard, ink, 23, 10) })
+                    addView(body(context.getString(R.string.clip_off_text), ink), Ui.params(top = dp(8)))
+                })
+            }, if (wide) LinearLayout.LayoutParams(0, WRAP_CONTENT, 1f) else LinearLayout.LayoutParams(MATCH_PARENT, 0, 1f))
             addView(ui.text(context.getString(R.string.clip_turn_on), 14f, p.onAccent, medium = true).apply {
                 gravity = Gravity.CENTER
                 setPadding(dp(24), 0, dp(24), dp(2))
