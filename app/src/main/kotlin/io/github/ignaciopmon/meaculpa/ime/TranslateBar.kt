@@ -8,7 +8,6 @@ import android.graphics.Paint
 import android.graphics.RectF
 import android.graphics.drawable.RippleDrawable
 import android.os.SystemClock
-import android.text.Layout
 import android.text.StaticLayout
 import android.text.TextPaint
 import android.text.TextUtils
@@ -186,7 +185,7 @@ private class PhraseView(context: Context, private val desk: Desk, private val i
         val text = field.text
         lines?.takeIf { it.text.toString() == text && it.width == room(width) }?.let { return it }
         return StaticLayout.Builder.obtain(text, 0, text.length, paint, room(width))
-            .setBreakStrategy(Layout.BREAK_STRATEGY_SIMPLE).setIncludePad(false).build().also { lines = it }
+            .setIncludePad(false).build().also { lines = it }
     }
 
     override fun onMeasure(widthSpec: Int, heightSpec: Int) {

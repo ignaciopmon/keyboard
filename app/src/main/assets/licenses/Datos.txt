@@ -1,0 +1,19 @@
+Procedencia de los datos de Mea Culpa
+
+dict/*.txt
+  Frecuencias de palabras de wordfreq, de Robyn Speer (https://github.com/rspeer/wordfreq), con datos
+  CC BY-SA 4.0 (https://creativecommons.org/licenses/by-sa/4.0/). Modificadas: filtradas con los
+  diccionarios de hunspell y recortadas. Se distribuyen también bajo CC BY-SA 4.0.
+
+context/*.bin
+  Recuentos de qué palabra sigue a cuál, sacados de:
+  - OpenSubtitles (https://www.opensubtitles.org) a través de OPUS
+    (https://opus.nlpl.eu/OpenSubtitles-v2018.php): P. Lison y J. Tiedemann, 2016,
+    «OpenSubtitles2016: Extracting Large Parallel Corpora from Movie and TV Subtitles», LREC 2016.
+  - Tatoeba (https://tatoeba.org), CC BY 2.0 FR (https://creativecommons.org/licenses/by/2.0/fr/).
+
+emoji.txt
+  googlefonts/emoji-metadata, Apache 2.0 (EmojiMetadata-Apache-2.0.txt).
+
+emoji_es.txt
+  Unicode CLDR, Unicode License V3 (CLDR-Unicode-3.0.txt).
