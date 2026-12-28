@@ -5,11 +5,13 @@ import android.app.Application
 import android.content.Context
 import android.graphics.Bitmap
 import android.graphics.Canvas
+import android.graphics.Insets
 import android.graphics.Rect
 import android.os.Looper
 import android.view.MotionEvent
 import android.view.View
 import android.view.ViewGroup
+import android.view.WindowInsets
 import android.widget.Switch
 import android.widget.TextView
 import io.github.ignaciopmon.meaculpa.R
@@ -111,7 +113,7 @@ class ScreensTest {
         repeat(2) { brain.keepWord("chispún") }
         brain.neverCorrect("esta", "está")
         val main = Robolectric.buildActivity(MainActivity::class.java).setup().get()
-        assertTrue(main.texts().any { "(1 no están en el diccionario)" in it })
+        assertTrue(main.texts().any { "(fuera del diccionario: 1)" in it })
     }
 
     @Test fun `tras actualizar desde la 1_1 se ve todo lo aprendido`() {
@@ -126,7 +128,7 @@ class ScreensTest {
         pass(50)
         assertTrue(main.texts().any { it.replace(".", "") == "${brain.portrait.stats.taps}" })
         assertTrue(main.getString(R.string.percent, 110) in main.texts())
-        assertTrue(main.texts().any { "(${brain.ownWords().size} no están en el diccionario)" in it })
+        assertTrue(main.texts().any { "(fuera del diccionario: ${brain.ownWords().size})" in it })
         picture("inicio-tras-1.1", main)
         picture("palabras-tras-1.1", words())
     }
@@ -192,22 +194,42 @@ class ScreensTest {
         return view.isShown && view.getLocalVisibleRect(box) && box.top <= top && box.bottom >= bottom
     }
 
+    /** El texto se desliza en un cuarto de segundo y avanza al dibujarse, que aquí no pasa solo. */
+    private fun slide(activity: Activity) {
+        pass(300)
+        activity.window.decorView.let { it.draw(Canvas(Bitmap.createBitmap(1, it.height, Bitmap.Config.ARGB_8888))) }
+        pass(0)
+    }
+
     private fun trainSmall(name: String, numbers: Boolean = false) {
         fresh().settings.numberRow = numbers
         val activity = Robolectric.buildActivity(TrainingActivity::class.java).setup().get()
+        // La barra de estado y la de los tres botones, que aquí no salen solas.
+        val dp = activity.resources.displayMetrics.density
+        activity.findViewById<ViewGroup>(android.R.id.content).getChildAt(0).dispatchApplyWindowInsets(
+            WindowInsets.Builder().setInsets(WindowInsets.Type.systemBars(), Insets.of(0, (24 * dp).toInt(), 0, (48 * dp).toInt())).build(),
+        )
         pass(100)
+        // Todas, y no cinco al azar: solo alguna es demasiado larga.
+        val phrases = activity.resources.getStringArray(R.array.training_phrases).toList()
+        val first = activity.phrase().text.toString()
+        TrainingActivity::class.java.getDeclaredField("phrases").apply { isAccessible = true }.set(activity, listOf(first) + (phrases - first))
         val keyboard = activity.views().filterIsInstance<KeyboardView>().single()
-        repeat(5) { round ->
+        repeat(phrases.size) { round ->
             val phrase = activity.phrase()
             val text = phrase.text.toString()
             for ((i, c) in text.withIndex()) {
                 val line = phrase.layout.getLineForOffset(i)
                 val top = phrase.totalPaddingTop
-                assertTrue("«$text», $i", seen(phrase, top + phrase.layout.getLineTop(line), top + phrase.layout.getLineBottom(line)))
+                fun shown() = seen(phrase, top + phrase.layout.getLineTop(line), top + phrase.layout.getLineBottom(line))
+                if (!shown()) slide(activity)
+                assertTrue("«$text», $i", shown())
                 keyboard.at(c).let { keyboard.press(it.cx, it.cy) }
             }
+            slide(activity)
+            assertTrue("nota de «$text»", seen(activity.labels().single { it.text == activity.getString(R.string.training_perfect) }))
             if (round == 0) picture("entrenar-$name", activity)
-            pass(1600)
+            pass(1300)
         }
         picture("entrenar-$name-fin", activity)
         for (label in listOf(R.string.training_finish, R.string.training_more)) {

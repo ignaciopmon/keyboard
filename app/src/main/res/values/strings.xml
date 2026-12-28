@@ -71,7 +71,7 @@
     <string name="opt_adapt">Adaptar las teclas a mis dedos</string>
     <string name="opt_adapt_text">Cada tecla responde donde de verdad la pulsas, aunque se dibujen todas iguales.</string>
     <string name="opt_molded">Ver las teclas moldeadas</string>
-    <string name="opt_molded_text">Dibuja cada tecla con la forma que ha aprendido.</string>
+    <string name="opt_molded_text">Dibuja cada tecla con la forma que ha aprendido, ni recta ni redondeada.</string>
     <string name="opt_correct">Corregir al pulsar espacio</string>
     <string name="opt_correct_text">Borra justo después para recuperar lo que habías escrito.</string>
     <string name="opt_suggest">Mostrar sugerencias</string>
@@ -102,7 +102,7 @@
     <string name="opt_clipboard">Historial del portapapeles</string>
     <string name="opt_clipboard_text">Guarda lo que copias durante una hora; lo que fijes, hasta que lo borres.</string>
     <string name="opt_clipboard_chip">Ofrecer pegar lo recién copiado</string>
-    <string name="opt_incognito_text">No aprende, no recuerda y no guarda lo copiado mientras esté puesto.</string>
+    <string name="opt_incognito_text">No aprende (salvo si entrenas), no recuerda y no guarda lo copiado mientras esté puesto.</string>
 
     <string name="words_title">Lo que sé de cómo escribes</string>
     <string name="words_empty">Todavía nada. Según escribas iré apuntando aquí tus palabras y las correcciones que haces siempre.</string>
@@ -120,7 +120,7 @@
     <string name="words_remove">Quitar %1$s</string>
 
     <string name="section_privacy">Lo que guarda</string>
-    <string name="privacy_text">Se queda en el móvil. De tus toques guardo medias y recuentos por tecla. De tus palabras, cuáles usas, cuál sueles poner detrás de cuál y qué corriges, sin fechas ni dónde las escribiste (%1$d no están en el diccionario). También los emojis recientes y lo que copias, que se borra en una hora salvo que lo fijes. En contraseñas y en modo incógnito no apunto nada.\n\nInternet solo se usa para bajar los idiomas del traductor cuando los pides. Al dictar escucha el reconocimiento de voz de tu móvil, que según el modelo puede enviar el audio a su fabricante.</string>
+    <string name="privacy_text">Se queda en el móvil. De tus toques guardo medias y recuentos por tecla. De tus palabras, cuáles usas, cuál sueles poner detrás de cuál y qué corriges, sin fechas ni dónde las escribiste (fuera del diccionario: %1$d). También los emojis recientes y lo que copias, que se borra en una hora salvo que lo fijes. En contraseñas y en modo incógnito no apunto nada de lo que escribes.\n\nInternet solo se usa para bajar los idiomas del traductor cuando los pides. Al dictar escucha el reconocimiento de voz de tu móvil, que según el modelo puede enviar el audio a su fabricante.</string>
     <string name="forget_touch">Olvidar mis pulgares</string>
     <string name="forget_words">Olvidar mis palabras</string>
     <string name="forget_touch_ask">Las teclas volverán a su forma de fábrica y se perderá lo aprendido.</string>

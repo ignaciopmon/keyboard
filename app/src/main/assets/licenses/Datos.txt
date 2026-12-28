@@ -1,6 +1,6 @@
 Procedencia de los datos de Mea Culpa
 
-dict/*.txt
+dict/es.txt, dict/en.txt y dict/pt.txt
   Frecuencias de palabras de wordfreq, de Robyn Speer (https://github.com/rspeer/wordfreq), con datos
   CC BY-SA 4.0 (https://creativecommons.org/licenses/by-sa/4.0/). Modificadas: filtradas con los
   diccionarios de hunspell y recortadas. Se distribuyen también bajo CC BY-SA 4.0.

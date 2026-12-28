@@ -388,8 +388,7 @@ class MainActivity : Activity() {
         ui.readToggles()
         val percent = brain.settings.height
         heightText.text = getString(R.string.percent, percent)
-        // Arrastrando ya está donde el dedo; ponerla en su muesca la haría saltar.
-        if (!heightBar.isPressed) heightBar.progress = (percent - Settings.MIN_HEIGHT) / 5
+        heightBar.progress = (percent - Settings.MIN_HEIGHT) / 5
     }
 
     private fun privacy(parent: LinearLayout) = with(ui) {

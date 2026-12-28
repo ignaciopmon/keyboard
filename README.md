@@ -55,11 +55,11 @@ Lo que escribes se queda en el móvil. Se guarda, en el almacenamiento privado d
 - los emojis y emoticonos recientes;
 - lo que copias, durante una hora, y lo que fijas.
 
-En contraseñas, en campos privados y en modo incógnito no se guarda nada. Lo aprendido se puede borrar desde la app, y lo copiado, desde el panel del portapapeles. Nada de esto entra en las copias de seguridad de Android ni en el traspaso a otro móvil: si cambias de móvil, se empieza de cero.
+En contraseñas, en campos privados y en modo incógnito no se guarda nada (el entrenamiento sí cuenta, pero solo apunta toques). Lo aprendido se puede borrar desde la app, y lo copiado, desde el panel del portapapeles. Nada de esto entra en las copias de seguridad de Android ni en el traspaso a otro móvil: si cambias de móvil, se empieza de cero.
 
 Permisos:
 
-- **Internet**: solo para bajar los idiomas del traductor cuando los pides. Traduce [ML Kit](https://developers.google.com/ml-kit/language/translation) dentro del móvil; sus estadísticas de uso se quitan al compilar (`app/proguard-rules.pro`).
+- **Internet** y ver el estado de la red: solo para bajar los idiomas del traductor cuando los pides, avisando si gastaría datos. Traduce [ML Kit](https://developers.google.com/ml-kit/language/translation) dentro del móvil; sus estadísticas de uso se quitan al compilar (`app/proguard-rules.pro`).
 - **Micrófono**: solo mientras dictas. El dictado lo hace el servicio de voz de tu móvil, que puede enviar el audio a su fabricante según cómo lo tengas configurado.
 
 ## Compilar

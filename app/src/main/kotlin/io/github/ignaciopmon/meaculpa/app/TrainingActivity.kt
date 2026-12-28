@@ -144,7 +144,18 @@ class TrainingActivity : Activity() {
             text.setSpan(BackgroundColorSpan(ui.palette.accent), position, position + 1, Spanned.SPAN_EXCLUSIVE_EXCLUSIVE)
         }
         phrase.text = text
-        phrase.post { phrase.bringPointIntoView(position) }
+        // A mano: bringPointIntoView no hace nada si el texto no tiene el foco.
+        phrase.post {
+            val lines = phrase.layout ?: return@post
+            val line = lines.getLineForOffset(position)
+            phrase.requestRectangleOnScreen(Rect(0, lines.getLineTop(line), phrase.width, lines.getLineBottom(line)))
+        }
+    }
+
+    /** Cambia la nota de debajo de la frase y la deja a la vista. */
+    private fun say(text: String) {
+        note.text = text
+        note.post { note.requestRectangleOnScreen(Rect(0, 0, note.width, note.height)) }
     }
 
     private fun tap(x: Float, y: Float) {
@@ -152,8 +163,7 @@ class TrainingActivity : Activity() {
         val wanted = phrases[index][position]
         val key = letters.keyFor(wanted) ?: return
         if (abs(key.offsetX(x)) > REACH || abs(y - key.cy) > REACH) {
-            note.text = getString(R.string.training_far, if (wanted == ' ') getString(R.string.space_name) else "«${key.label}»")
-            note.post { note.requestRectangleOnScreen(Rect(0, 0, note.width, note.height)) }
+            say(getString(R.string.training_far, if (wanted == ' ') getString(R.string.space_name) else "«${key.label}»"))
             strayed = true
             warned = true
             return
@@ -184,11 +194,13 @@ class TrainingActivity : Activity() {
 
     private fun finishPhrase() {
         waiting = true
-        note.text = when {
-            missed > 0 -> resources.getQuantityString(R.plurals.training_missed, missed, missed)
-            strayed -> ""
-            else -> getString(R.string.training_perfect)
-        }
+        say(
+            when {
+                missed > 0 -> resources.getQuantityString(R.plurals.training_missed, missed, missed)
+                strayed -> ""
+                else -> getString(R.string.training_perfect)
+            },
+        )
         geometry = profile.geometry(letters)
         keyboard.setGeometry(geometry!!, true)
         brain.learned(profile)
@@ -208,7 +220,7 @@ class TrainingActivity : Activity() {
         buttons.add(ui.button(getString(R.string.training_finish), true) { finish() })
         buttons.add(ui.button(getString(R.string.training_more), false) { begin() }, ui.dp(10))
         // Si no caben los dos botones, el teclado ya no hace falta.
-        buttons.post { if (scroll.canScrollVertically(1)) keyboard.visibility = View.GONE }
+        buttons.post { if (scroll.canScrollVertically(1) || scroll.canScrollVertically(-1)) keyboard.visibility = View.GONE }
     }
 
     override fun onPause() {
