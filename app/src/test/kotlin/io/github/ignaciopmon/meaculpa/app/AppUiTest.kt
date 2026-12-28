@@ -56,7 +56,7 @@ class AppUiTest {
         pass(100)
         val keyboard = views(activity.window.decorView).filterIsInstance<KeyboardView>().single()
         val all = activity.resources.getStringArray(R.array.training_phrases)
-        repeat(4) { round ->
+        repeat(5) { round ->
             val phrase = activity.texts().single { it in all }
             phrase.forEachIndexed { i, c ->
                 val painted = keyboard.painter.keys.first { it.key.id == if (c == ' ') "space" else Letters.base(c).toString() }

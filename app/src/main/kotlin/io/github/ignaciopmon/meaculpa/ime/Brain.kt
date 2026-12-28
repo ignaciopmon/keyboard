@@ -5,8 +5,12 @@ import android.os.Handler
 import android.os.Looper
 import android.os.UserManager
 import android.util.Log
+import io.github.ignaciopmon.meaculpa.core.Before
+import io.github.ignaciopmon.meaculpa.core.ContextModel
 import io.github.ignaciopmon.meaculpa.core.Dictionary
+import io.github.ignaciopmon.meaculpa.core.Expectation
 import io.github.ignaciopmon.meaculpa.core.Geometry
+import io.github.ignaciopmon.meaculpa.core.Habits
 import io.github.ignaciopmon.meaculpa.core.KeyLayout
 import io.github.ignaciopmon.meaculpa.core.LanguageMix
 import io.github.ignaciopmon.meaculpa.core.LearningStats
@@ -24,12 +28,37 @@ class Snapshot(val taps: Int, val model: TouchModel)
 /** Lo aprendido con el móvil en una orientación: los pulgares no caen igual en vertical que en horizontal. */
 class Profile(val name: String) {
     val model = TouchModel()
+    /** Tamaño en dp de las teclas con el que está medido el modelo; 0 si aún no se sabe. */
+    var keyWidth = 0f
+        private set
+    var keyHeight = 0f
+        private set
     val stats = LearningStats()
     val history = ArrayList<Snapshot>()
     /** Hay cambios sin guardar. */
     var dirty = false
 
-    fun geometry(layout: KeyLayout): Geometry = Geometry(layout, model.fit(layout))
+    /** Con [now], ajustada a cómo se coge el móvil en este momento; si no, a lo de siempre. */
+    fun geometry(layout: KeyLayout, now: Boolean = true): Geometry = Geometry(layout, model.fit(layout, now))
+
+    /**
+     * Las teclas miden ahora esto. El dedo se desvía milímetros, no porcentajes: si las teclas
+     * crecen, el mismo desvío es una parte menor de la tecla.
+     */
+    fun fitTo(width: Float, height: Float) {
+        if (width <= 0 || height <= 0 || width == keyWidth && height == keyHeight) return
+        val fx = if (keyWidth > 0) width / keyWidth.toDouble() else 1.0
+        val fy = if (keyHeight > 0) height / keyHeight.toDouble() else 1.0
+        if (fx != 1.0 || fy != 1.0) {
+            model.resize(fx, fy)
+            for (s in history) s.model.resize(fx, fy)
+        }
+        keyWidth = width
+        keyHeight = height
+        dirty = true
+    }
+
+    internal fun measured(width: Float, height: Float) { keyWidth = width; keyHeight = height }
 
     fun clear() {
         model.clear(); stats.clear(); history.clear()
@@ -47,7 +76,7 @@ class Profile(val name: String) {
 
 /**
  * Memoria del teclado, compartida por el servicio y la app: modelos, vocabulario y
- * palabras propias. Vive en el móvil; la app ni siquiera tiene permiso de Internet.
+ * palabras propias. Todo vive en el móvil y no sale de él.
  */
 class Brain private constructor(private val context: Context) {
     val settings = Settings(context)
@@ -56,7 +85,13 @@ class Brain private constructor(private val context: Context) {
     private val worker = Executors.newSingleThreadExecutor { Thread(it, "mea-culpa").apply { isDaemon = true } }
     private val main = Handler(Looper.getMainLooper())
     private val folder = context.createDeviceProtectedStorageContext().filesDir
-    private val loaded = HashMap<String, Dictionary>()
+    private val loaded = HashMap<String, Language>()
+    /** Cómo escribe esta persona. Se guarda junto a las palabras propias, cifrado hasta desbloquear el móvil. */
+    val habits = Habits()
+    @Volatile var rude: Set<String> = emptySet()
+        private set
+    @Volatile var chat: Set<String> = emptySet()
+        private set
     private val personalWords = HashMap<String, Int>()
     private val rejected = HashSet<String>()
 
@@ -84,22 +119,34 @@ class Brain private constructor(private val context: Context) {
     fun loadDictionaries() {
         val wanted = settings.languages.sortedBy { Settings.LANGUAGES.indexOf(it) }
         worker.execute {
-            val dictionaries = wanted.mapNotNull { lang -> loaded[lang] ?: read(lang)?.also { loaded[lang] = it } }
+            if (rude.isEmpty()) runCatching {
+                fun list(name: String) = context.assets.open("dict/$name.txt").reader().use { it.readText() }.split(Regex("\\s+")).toSet()
+                rude = list("rude")
+                chat = list("chat")
+            }.onFailure { Log.e(TAG, "No se pueden leer las listas de palabras", it) }
+            val languages = wanted.mapNotNull { lang -> loaded[lang] ?: read(lang)?.also { loaded[lang] = it } }
             loaded.keys.retainAll(wanted.toSet())
+            val views = languages.map { Expectation(it.dictionary, it.context, habits) }
             main.post {
                 loadPersonal()
-                base = dictionaries
-                mix = LanguageMix(dictionaries)
+                base = languages.map { it.dictionary }
+                mix = LanguageMix(views)
                 publishSources()
             }
         }
     }
 
-    private fun read(lang: String): Dictionary? {
+    private class Language(val dictionary: Dictionary, val context: ContextModel?)
+
+    private fun read(lang: String): Language? {
+        val dictionary = attempt(lang) { context.assets.open("dict/$lang.txt").reader().use(Dictionary::read) } ?: return null
+        // Sin él se sigue pudiendo escribir y corregir: solo se pierde el contexto.
+        return Language(dictionary, attempt(lang) { context.assets.open("context/$lang.bin").use(ContextModel::read) })
+    }
+
+    private fun <T> attempt(lang: String, read: () -> T): T? {
         repeat(3) {
-            runCatching { context.assets.open("dict/$lang.txt").reader().use(Dictionary::read) }
-                .onSuccess { return it }
-                .onFailure { Log.e(TAG, "No se puede leer el diccionario $lang", it) }
+            runCatching(read).onSuccess { return it }.onFailure { Log.e(TAG, "No se puede leer el vocabulario $lang", it) }
         }
         return null
     }
@@ -116,9 +163,35 @@ class Brain private constructor(private val context: Context) {
         sources = mix.sources() + listOfNotNull(personal?.let { Source(it, personal = true) })
     }
 
-    /** Se ha escrito [word]: ajusta qué idioma pesa más. No se guarda. */
-    fun saw(word: String) {
-        if (mix.saw(word)) combine()
+    /** Se ha escrito [word] detrás de [before]: ajusta qué idioma pesa más y aprende qué sueles poner ahí. */
+    fun saw(word: String, before: Before) {
+        if (mix.saw(word)) { combine(); onMix() }
+        ensurePersonal()
+        // De lo que no es una palabra conocida no se apunta nada: podría ser cualquier cosa.
+        if (!personalReady || !knows(word)) return
+        habits.saw(word, Before(before.first.takeIf(::knows) ?: UNKNOWN, before.second?.takeIf(::knows)))
+        saveHabits()
+    }
+
+    /** Avisa de que ha cambiado el peso de los idiomas (y con él, [sources]). */
+    var onMix: () -> Unit = {}
+
+    private fun knows(word: String) = word.startsWith("<") || base.any { it.frequency(word) >= 0 } ||
+        (personal?.frequency(word) ?: -1) >= 0
+
+    fun kept(typed: String, applied: String) {
+        if (!personalReady) return
+        habits.kept++
+        habits.fixed(typed, applied, sure = false)
+        saveHabits()
+    }
+
+    fun fixed(typed: String, meant: String, sure: Boolean) {
+        if (!personalReady || !meant.split(' ').all(::knows)) return
+        habits.fixed(typed, meant, sure)
+        // La dejó como estaba una vez, pero ahora la ha cambiado: se puede volver a corregir.
+        if (sure && rejected.remove(typed.lowercase())) savePersonal()
+        saveHabits()
     }
 
     // --- Palabras propias -------------------------------------------------------------
@@ -136,7 +209,24 @@ class Brain private constructor(private val context: Context) {
             val list = json.getJSONArray("untouchable")
             for (i in 0 until list.length()) rejected += list.getString(i)
         }.onFailure { Log.e(TAG, "No se pueden leer las palabras propias", it) }
+        runCatching {
+            if (habitsFile.exists()) Codec.decode(JSONObject(habitsFile.readText()), habits)
+            // Quien viene de la 1.1 ya tenía palabras propias: cuentan como usadas.
+            else for ((word, n) in personalWords) habits.words[word.lowercase()] = n.toFloat().coerceAtMost(20f)
+        }.onFailure {
+            Log.e(TAG, "No se pueden leer las costumbres", it)
+            habits.clear()
+        }
+        savedHabits = habits.version
         rebuildPersonal()
+    }
+
+    internal val habitsFile get() = File(context.filesDir, "habits.json")
+    private var savedHabits = 0
+
+    private fun saveHabits() {
+        main.removeCallbacks(save)
+        main.postDelayed(save, 4000)
     }
 
     /** Las palabras propias no se pueden leer hasta desbloquear el móvil por primera vez. */
@@ -169,8 +259,9 @@ class Brain private constructor(private val context: Context) {
         savePersonal()
     }
 
-    fun neverCorrect(word: String) {
+    fun neverCorrect(word: String, offered: String) {
         ensurePersonal()
+        if (personalReady) { habits.refused(word, offered); saveHabits() }
         if (!personalReady || !rejected.add(word.lowercase())) return
         publishSources()
         savePersonal()
@@ -184,15 +275,38 @@ class Brain private constructor(private val context: Context) {
         worker.execute { write(personalFile, json) }
     }
 
+    /** Quita una palabra: ni se propone ni cuenta como propia. */
+    fun forgetWord(word: String) {
+        ensurePersonal()
+        if (!personalReady) return
+        habits.forget(word)
+        personalWords.keys.removeAll { it.equals(word, true) }
+        rejected.remove(word.lowercase())
+        rebuildPersonal()
+        publishSources()
+        savePersonal()
+        saveHabits()
+    }
+
+    /** Palabras que no están en ningún diccionario y ya son tuyas. */
+    fun ownWords(): List<String> = personalWords.filterValues { it >= KEEP_AFTER }.keys.sortedBy { it.lowercase() }
+
+    fun forgetFix(typed: String) {
+        habits.forgetFix(typed)
+        saveHabits()
+    }
+
     val personalCount get() = (personalWords.filterValues { it >= KEEP_AFTER }.keys.map(String::lowercase) + rejected).toSet().size
 
     fun clearPersonal() {
         personalWords.clear()
+        habits.clear()
+        savedHabits = habits.version
         rejected.clear()
         personal = null
         settings.prefs.edit().remove(Settings.EMOJI).apply()
         publishSources()
-        worker.execute { personalFile.delete() }
+        worker.execute { personalFile.delete(); habitsFile.delete() }
     }
 
     // --- Lo aprendido de los toques ------------------------------------------------------
@@ -209,6 +323,11 @@ class Brain private constructor(private val context: Context) {
 
     fun saveNow() {
         main.removeCallbacks(save)
+        if (personalReady && habits.version != savedHabits) {
+            savedHabits = habits.version
+            val json = Codec.encode(habits).toString()
+            worker.execute { write(habitsFile, json) }
+        }
         for (profile in listOf(portrait, landscape)) {
             if (!profile.dirty) continue
             profile.dirty = false
@@ -229,10 +348,22 @@ class Brain private constructor(private val context: Context) {
     private fun load(profile: Profile) {
         val file = File(folder, "${profile.name}.json")
         if (!file.exists()) return
-        runCatching { Codec.decode(JSONObject(file.readText()), profile) }.onFailure {
+        runCatching {
+            val json = JSONObject(file.readText())
+            Codec.decode(json, profile)
+            // La 1.1 no apuntaba el tamaño de las teclas, que eran más bajas que las de ahora.
+            if (json.getInt("version") == 1) profile.measured(0f, oldRowHeight(profile === landscape))
+        }.onFailure {
             Log.e(TAG, "No se puede leer lo aprendido (${profile.name}); se empieza de cero", it)
             profile.clear()
+            // Se aparta en vez de pisarlo: puede que otra versión sí sepa leerlo.
+            file.renameTo(File(folder, "${profile.name}.roto.json"))
         }
+    }
+
+    private fun oldRowHeight(landscape: Boolean): Float {
+        val dp = if (landscape) (if (settings.numberRow) 34f else 40f) else if (settings.numberRow) 48f else 55f
+        return dp * settings.height / 100
     }
 
     private fun write(file: File, text: String) {
@@ -250,6 +381,7 @@ class Brain private constructor(private val context: Context) {
     companion object {
         private const val TAG = "MeaCulpa"
         private const val KEEP_AFTER = 2
+        private const val UNKNOWN = "<?>"
 
         @android.annotation.SuppressLint("StaticFieldLeak") // Es el contexto de la aplicación.
         private var instance: Brain? = null
@@ -265,7 +397,9 @@ fun TouchModel.copy(): TouchModel = TouchModel().also { copy ->
 /** Paso de lo aprendido a JSON y vuelta. */
 internal object Codec {
     fun encode(profile: Profile) = JSONObject().apply {
-        put("version", 1)
+        put("version", 2)
+        put("keyWidth", profile.keyWidth.toDouble())
+        put("keyHeight", profile.keyHeight.toDouble())
         put("keys", encode(profile.model))
         put("taps", profile.stats.taps)
         put("blames", profile.stats.blames)
@@ -278,6 +412,7 @@ internal object Codec {
 
     fun decode(json: JSONObject, profile: Profile) {
         decode(json.getJSONObject("keys"), profile.model)
+        profile.measured(json.optDouble("keyWidth", 0.0).toFloat(), json.optDouble("keyHeight", 0.0).toFloat())
         profile.stats.taps = json.getInt("taps")
         profile.stats.blames = json.getInt("blames")
         profile.stats.rescued = json.getInt("rescued")
@@ -287,6 +422,35 @@ internal object Codec {
         for (i in 0 until history.length()) {
             val s = history.getJSONObject(i)
             profile.history += Snapshot(s.getInt("taps"), TouchModel().also { decode(s.getJSONObject("keys"), it) })
+        }
+    }
+
+    fun encode(habits: Habits) = JSONObject().apply {
+        fun counts(map: Map<String, Float>) = JSONObject().apply { for ((k, v) in map) put(k, Math.round(v * 100) / 100.0) }
+        fun table(map: Map<String, Map<String, Float>>) = JSONObject().apply { for ((k, v) in map) put(k, counts(v)) }
+        put("version", 1)
+        put("total", habits.total.toDouble())
+        put("letters", habits.letters.toDouble())
+        put("kept", habits.kept.toDouble())
+        put("undone", habits.undone.toDouble())
+        put("slips", JSONArray(habits.slips.map { it.toDouble() }))
+        put("words", counts(habits.words))
+        put("pairs", table(habits.pairs))
+        put("fixes", table(habits.fixes))
+    }
+
+    fun decode(json: JSONObject, habits: Habits) {
+        fun counts(o: JSONObject) = HashMap<String, Float>().apply { for (k in o.keys()) put(k, o.getDouble(k).toFloat()) }
+        habits.restore(json.getDouble("total").toFloat())
+        habits.letters = json.getDouble("letters").toFloat()
+        habits.kept = json.getDouble("kept").toFloat()
+        habits.undone = json.getDouble("undone").toFloat()
+        val slips = json.getJSONArray("slips")
+        for (i in 0 until minOf(slips.length(), habits.slips.size)) habits.slips[i] = slips.getDouble(i).toFloat()
+        habits.words += counts(json.getJSONObject("words"))
+        for ((name, into) in listOf("pairs" to habits.pairs, "fixes" to habits.fixes)) {
+            val table = json.getJSONObject(name)
+            for (k in table.keys()) into[k] = counts(table.getJSONObject(k))
         }
     }
 

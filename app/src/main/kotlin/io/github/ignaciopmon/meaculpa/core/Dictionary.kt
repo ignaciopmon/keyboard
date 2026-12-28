@@ -10,7 +10,7 @@ class Dictionary private constructor(
     internal val char: CharArray,
     internal val child: IntArray,
     internal val sibling: IntArray,
-    private val parent: IntArray,
+    internal val parent: IntArray,
     /** Frecuencia (escala Zipf × 100) de la palabra que acaba aquí, o −1. */
     internal val freq: ShortArray,
     /** La mayor frecuencia que hay por debajo de este nodo. */
@@ -18,8 +18,34 @@ class Dictionary private constructor(
     internal val style: ByteArray,
     /** Palabras con mayúsculas por dentro («iPhone»), que no caben en [style]. */
     private val exact: Map<Int, String>,
+    /** Nodo en el que acaba la palabra de cada línea del archivo; va siempre en aumento. */
+    private val lines: IntArray,
     val size: Int,
 ) {
+    /** Suma de la frecuencia (sin logaritmo) de todas las palabras que cuelgan de cada nodo. */
+    internal val mass = FloatArray(char.size).also { mass ->
+        for (n in mass.size - 1 downTo 0) {
+            if (freq[n] >= 0) mass[n] += Math.pow(10.0, freq[n] / 100.0).toFloat()
+            if (n > 0) mass[parent[n]] += mass[n]
+        }
+    }
+
+    internal fun nodeOf(line: Int): Int = lines.getOrElse(line) { -1 }
+
+    /** Línea del archivo en la que está [word], o −1. */
+    fun line(word: String): Int = node(word).let { if (it <= 0) -1 else lineOf(it) }
+    internal fun lineOf(node: Int): Int = java.util.Arrays.binarySearch(lines, node)
+
+    /** Nodo en el que acaba [word], o −1 si no está. */
+    internal fun node(word: String): Int {
+        var node = 0
+        for (c in word) {
+            node = child(node, Character.toLowerCase(c))
+            if (node == 0) return -1
+        }
+        return if (freq[node] >= 0) node else -1
+    }
+
     fun frequency(word: String): Int {
         var node = 0
         for (c in word) {
@@ -123,6 +149,8 @@ class Dictionary private constructor(
         private var best = ShortArray(capacity + 1) { -1 }
         private var style = ByteArray(capacity + 1)
         private val exact = HashMap<Int, String>()
+        private var ends = IntArray(1024)
+        private var added = 0
         private var count = 1
         private var words = 0
 
@@ -151,6 +179,8 @@ class Dictionary private constructor(
             }
             lastLength = length
             val end = path[length]
+            if (added == ends.size) ends = ends.copyOf(2 * added)
+            ends[added++] = end
             if (zipf <= freq[end]) return
             if (freq[end] < 0) words++
             freq[end] = zipf.toShort()
@@ -183,7 +213,7 @@ class Dictionary private constructor(
 
         fun build() = Dictionary(
             char.copyOf(count), child.copyOf(count), sibling.copyOf(count), parent.copyOf(count),
-            freq.copyOf(count), best.copyOf(count), style.copyOf(count), exact, words,
+            freq.copyOf(count), best.copyOf(count), style.copyOf(count), exact, ends.copyOf(added), words,
         )
     }
 }

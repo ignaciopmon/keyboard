@@ -114,17 +114,17 @@ class KeyboardUiTest : KeyboardController.Host {
     }
 
     @Test fun `una errata corregida se confiesa y mueve la tecla`() {
-        val before = view.painter.keys.first { it.key.id == "l" }.path.let { android.graphics.RectF().also { r -> it.computeBounds(r, true) } }
-        type("ho"); type("l", dx = 0.6f)
-        assertEquals("hoñ", field.text)
-        type("<la p")
-        assertEquals("hola p", field.text)
+        val before = view.painter.keys.first { it.key.id == "s" }.path.let { android.graphics.RectF().also { r -> it.computeBounds(r, true) } }
+        type("ca"); type("s", dx = 0.6f)
+        assertEquals("cad", field.text)
+        type("<sa p")
+        assertEquals("casa p", field.text)
         assertEquals(1, brain.portrait.stats.blames)
         pass(200)
         picture("confesion")
         pass(600)
-        val after = view.painter.keys.first { it.key.id == "l" }.path.let { android.graphics.RectF().also { r -> it.computeBounds(r, true) } }
-        assertTrue("la l debe ensancharse hacia donde cayó el dedo", after.right > before.right + 2f)
+        val after = view.painter.keys.first { it.key.id == "s" }.path.let { android.graphics.RectF().also { r -> it.computeBounds(r, true) } }
+        assertTrue("la s debe ensancharse hacia donde cayó el dedo", after.right > before.right + 2f)
     }
 
     @Test fun `despues de mucho escribir con desvio`() {
@@ -317,7 +317,7 @@ class KeyboardUiTest : KeyboardController.Host {
     @Test fun `olvidar devuelve las teclas a su sitio al momento`() {
         repeat(4) { type("la lluvia en sevilla es una maravilla ", dx = 0.2f) }
         pass(600)
-        fun edge() = android.graphics.RectF().also { r -> view.painter.keys.first { it.key.id == "l" }.path.computeBounds(r, true) }.right
+        fun edge() = android.graphics.RectF().also { r -> view.painter.keys.first { it.key.id == "s" }.path.computeBounds(r, true) }.right
         val learned = edge()
         brain.forget()
         pass(600)

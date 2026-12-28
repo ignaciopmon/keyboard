@@ -23,7 +23,7 @@ class InputLogicTest {
     }
 
     @Test fun `al reescribir una letra vecina el teclado asume la culpa`() {
-        val s = Session()
+        val s = Session().apply { aim = false }
         s.type("ho")
         s.miss('l', 0.6f)                       // cae en la ñ
         assertEquals("hoñ", s.field.text)
@@ -34,7 +34,7 @@ class InputLogicTest {
     }
 
     @Test fun `tambien si se corrige despues del espacio`() {
-        val s = Session()
+        val s = Session().apply { aim = false }
         s.type("ho"); s.miss('l', 0.6f); s.type("a")
         s.type("<<la y").also { assertEquals("hola y", s.field.text) }
         assertEquals(1, s.blames.size)
@@ -98,7 +98,7 @@ class InputLogicTest {
 
     @Test fun `respeta el lenguaje de los mensajes`() {
         for (text in listOf(
-            "mandame la ubi" to "mándame la ubi", "holaaa que tal" to "holaaa que tal", "uff que frio" to "uff que frio",
+            "mandame la ubi" to "mándame la ubi", "holaaa que tal" to "holaaa que tal", "uff que frio" to "uff que frío",
             "nos vemos en zoom" to "nos vemos en zoom", "ponme un cafe" to "ponme un café", "tqm bb xq si" to "tqm bb xq si",
             "llego en 5 min" to "llego en 5 min", "pasame el link" to "pásame el link", "ok vale jajajaja" to "ok vale jajajaja",
         )) assertEquals(text.second + " ", Session().type(text.first + " ").field.text)
@@ -329,7 +329,9 @@ class InputLogicTest {
     }
 
     @Test fun `el presente no se vuelve pasado`() {
-        for (text in listOf("te confirmo la cita ", "os informo de que participo ", "yo os visito y os indico ")) {
+        for (text in listOf("te confirmo la cita ", "os informo de que participo ", "yo os visito y os indico ",
+            "mañana te llamo y te cuento ", "si lo necesito te aviso ", "me quedo en casa y trabajo ", "yo creo que la compro hoy ",
+            "llego tarde y ceno solo ", "no participo pero ayudo ", "te mando la foto y la publico luego ", "quedo con ella y paso a verte ")) {
             assertEquals(text, Session().type(text).field.text)
         }
         assertEquals("el último número ", Session().type("el ultimo numero ").field.text)

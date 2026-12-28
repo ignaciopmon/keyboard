@@ -39,7 +39,7 @@
 
     <string name="setup_title">Dos pasos y a escribir</string>
     <string name="setup_enable">Activar Mea Culpa</string>
-    <string name="setup_enable_text">Enciende su interruptor. Android avisará de que un teclado puede ver lo que escribes. Este no tiene permiso de Internet: nada sale del móvil.</string>
+    <string name="setup_enable_text">Enciende su interruptor. Android avisará de que un teclado puede ver lo que escribes. Este no envía nada de lo que tecleas a ninguna parte.</string>
     <string name="setup_choose">Usarlo como teclado</string>
     <string name="setup_choose_text">En la lista, toca «Mea Culpa» o el «Español» que sale debajo.</string>
 
@@ -75,6 +75,8 @@
     <string name="opt_correct">Corregir al pulsar espacio</string>
     <string name="opt_correct_text">Borra justo después para recuperar lo que habías escrito.</string>
     <string name="opt_suggest">Mostrar sugerencias</string>
+    <string name="opt_predict">Adivinar la palabra siguiente</string>
+    <string name="opt_predict_text">Según lo que llevas escrito y lo que sueles poner detrás.</string>
     <string name="opt_confess">Pedir perdón</string>
     <string name="opt_confess_text">Avisa cuando aprende de una errata.</string>
     <string name="section_languages">Idiomas</string>
@@ -88,16 +90,38 @@
     <string name="opt_wallpaper">Colores de mi fondo de pantalla</string>
     <string name="opt_height">Altura</string>
     <string name="percent">%1$d %%</string>
+    <string name="opt_round">Teclas redondeadas</string>
+    <string name="opt_borders">Bordes de las teclas</string>
+    <string name="opt_emoji_key">Tecla de emojis</string>
+    <string name="opt_popups">Ampliar la letra al pulsar</string>
     <string name="opt_number_row">Fila de números</string>
     <string name="opt_footprints">Mostrar dónde toco</string>
     <string name="opt_vibrate">Vibrar al pulsar</string>
 
+    <string name="section_bar">Barra del teclado</string>
+    <string name="opt_clipboard">Historial del portapapeles</string>
+    <string name="opt_clipboard_text">Guarda lo que copias durante una hora; lo que fijes, hasta que lo borres.</string>
+    <string name="opt_clipboard_chip">Ofrecer pegar lo recién copiado</string>
+    <string name="opt_incognito_text">No aprende, no recuerda y no guarda lo copiado mientras esté puesto.</string>
+
+    <string name="words_title">Lo que sé de cómo escribes</string>
+    <string name="words_empty">Todavía nada. Según escribas iré apuntando aquí tus palabras y las correcciones que haces siempre.</string>
+    <string name="words_fixes">Lo que cambio sin preguntar</string>
+    <string name="words_fixes_text">Lo has corregido a mano más de una vez, así que ya lo hago yo.</string>
+    <string name="words_own">Tus palabras</string>
+    <string name="words_own_text">No están en el diccionario, pero las usas.</string>
+    <string name="words_never">Lo que no toco</string>
+    <string name="words_never_text">Intenté corregirlo y me dijiste que no.</string>
+    <string name="words_used">Las que más usas</string>
+    <string name="words_used_text">Por eso te las propongo antes que otras.</string>
+    <string name="words_remove">Quitar %1$s</string>
+
     <string name="section_privacy">Lo que guarda</string>
-    <string name="privacy_text">De tus toques solo guarda medias y recuentos por tecla, nunca el texto. También apunta las palabras que repites y no están en el diccionario y las que me has impedido corregir (%1$d ahora entre todas), y tus emojis recientes. No aprende en contraseñas ni en modo incógnito.</string>
+    <string name="privacy_text">Todo se queda en el móvil. De tus toques guardo medias y recuentos por tecla. De tus palabras, cuáles usas, cuál sueles poner detrás de cuál y qué corriges, sin fechas ni dónde las escribiste (%1$d no están en el diccionario). En contraseñas y en modo incógnito no apunto nada. Internet solo se usa para bajar los idiomas del traductor cuando tú lo pides, y el micrófono, mientras dictas.</string>
     <string name="forget_touch">Olvidar mis pulgares</string>
     <string name="forget_words">Olvidar mis palabras</string>
     <string name="forget_touch_ask">Las teclas volverán a su forma de fábrica y se perderá lo aprendido.</string>
-    <string name="forget_words_ask">Se borrarán las palabras que has enseñado al teclado y tus emojis recientes.</string>
+    <string name="forget_words_ask">Se borrarán tus palabras, lo que sueles escribir detrás de cada una, tus correcciones y los emojis recientes.</string>
     <string name="forget">Olvidar</string>
     <string name="cancel">Cancelar</string>
 
@@ -122,5 +146,21 @@
         <item>No hace falta que grites que te oigo perfectamente</item>
         <item>Pablo guardó en su kiosco cien pequeñas flores azules</item>
         <item>Hoy ha llovido tanto que el jardín parece una piscina</item>
+        <item>Llego en diez minutos, ve pidiendo algo para los dos</item>
+        <item>Me he dejado las llaves dentro y no hay nadie en casa</item>
+        <item>El examen de química fue mucho más fácil que el de física</item>
+        <item>Kike y Zoe hacen yoga cada jueves en un parque de Vigo</item>
+        <item>Avísame cuando salgas del trabajo y paso a recogerte</item>
+        <item>Un whisky con hielo y zumo de piña para el extranjero</item>
+        <item>La niña pequeña soñaba con montañas de caramelo</item>
+        <item>Mi abuela hace las mejores croquetas de todo el barrio</item>
+        <item>Qué bien huele el pan recién hecho por la mañana</item>
+        <item>Hay que reservar mesa antes del viernes o nos quedamos fuera</item>
+        <item>El kiwi y la uva maduran bien con este sol de junio</item>
+        <item>Jorge dejó el paraguas azul en el taxi otra vez</item>
+        <item>Ayer vimos una película rarísima sobre un faro</item>
+        <item>Xoan y Wanda viajan a Kioto el próximo mes de mayo</item>
+        <item>Cierra bien la ventana que esta noche va a helar</item>
+        <item>El veterinario dice que el gato está como una rosa</item>
     </string-array>
 </resources>

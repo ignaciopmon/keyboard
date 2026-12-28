@@ -26,6 +26,7 @@ class FieldTraits(
     val correct: Boolean = true,
     val learn: Boolean = true,
     val spaceAfterPunctuation: Boolean = true,
+    val predict: Boolean = true,
 )
 
 interface InputListener {
@@ -34,10 +35,14 @@ interface InputListener {
     fun onLearned(blames: List<Blame>)
     /** Ha terminado una palabra y la ha dejado tal como la escribió. */
     fun onWordKept(word: String)
-    /** Palabra terminada, corregida o no: sirve para saber en qué idioma se está escribiendo. */
-    fun onWordDone(word: String)
-    /** Ha deshecho una corrección y ha dejado [word] como estaba. */
-    fun onCorrectionRejected(word: String)
+    /** Palabra terminada, corregida o no, detrás de [before]. */
+    fun onWordDone(word: String, before: Before)
+    /** Ha deshecho una corrección ([offered]) y ha dejado [word] como estaba. */
+    fun onCorrectionRejected(word: String, offered: String)
+    /** Ha dado por buena una corrección. */
+    fun onCorrectionKept(typed: String, applied: String) = Unit
+    /** Lo tecleado como [typed] era [meant]; con [sure], lo ha cambiado a mano una vez terminada la palabra. */
+    fun onFixed(typed: String, meant: String, sure: Boolean) = Unit
 }
 
 /** Traduce pulsaciones en texto: palabra en curso, autocorrección, espacios y borrado. */
@@ -65,6 +70,24 @@ class InputLogic(
     private var autoSpace = false
     private var lastSpaceAt = 0L
 
+    /** Lo que hay escrito antes de la palabra en curso. */
+    private var before = Before.NOTHING
+    /** Se está escribiendo seguido: tiene sentido proponer la palabra siguiente. */
+    private var flowing = false
+    /** Últimas correcciones hechas solas, por si se cambian a mano más tarde. */
+    private val recent = ArrayDeque<Correction>()
+    /** La última corrección, mientras se pueda deshacer. */
+    private var pending: Correction? = null
+    /** Palabra ya terminada que se ha vuelto a abrir: si acaba en otra, la buena es la nueva. */
+    private var reopened: String? = null
+    /** La palabra anterior tal como se tecleó, si detrás solo hay un espacio, por si era media palabra. */
+    private var last: Piece? = null
+
+    private class Piece(val typed: String, val shown: String, val taps: List<Tap?>, val before: Before, val score: Float)
+
+    /** Lo más largo que llegó a ser la palabra en curso antes de borrar. */
+    private var draft = ""
+
     fun start(traits: FieldTraits, cursor: Int) {
         this.traits = traits
         // Al girar el móvil el campo sigue siendo el mismo, con su palabra a medias: si no se da
@@ -77,6 +100,7 @@ class InputLogic(
 
     fun finish() {
         if (composing.isNotEmpty()) target.finishComposing()
+        confirm()
         learn()
         forget()
         memory.reset(0)
@@ -95,6 +119,10 @@ class InputLogic(
         autoSpace = false
         lastSpaceAt = 0
         dictating = false
+        reopened = null
+        last = null
+        draft = ""
+        flowing = false
     }
 
     /** Se ha borrado lo aprendido: los toques recientes ya no deben enseñar nada. */
@@ -102,6 +130,7 @@ class InputLogic(
 
     /** El cursor se ha movido por algo ajeno al teclado. */
     fun cursorMoved(position: Int, selection: Boolean) {
+        confirm()
         if (composing.isNotEmpty()) target.finishComposing()
         learn()
         forget()
@@ -127,6 +156,7 @@ class InputLogic(
     }
 
     private fun letter(c: Char, tap: Tap?) {
+        flowing = true
         // Al empezar palabra nueva, la anterior se da por buena.
         if (composing.isEmpty()) learn()
         lastCorrection = null
@@ -157,6 +187,8 @@ class InputLogic(
 
     private fun separator(text: String, tap: Tap?, now: Long) = target.batch {
         val hadWord = composing.isNotEmpty()
+        flowing = true
+        if (!hadWord) reopened = null
         val swallowSpace = autoSpace && text.length == 1 && text[0] in CLOSING
         val segment = composing.toString()
         val start = dotted
@@ -224,7 +256,10 @@ class InputLogic(
         val typed = composing.toString()
         // Solo se corrige al terminar de verdad la palabra: "wifi2" o "yo@" se dejan como están.
         val ends = separator == " " || separator in CLOSING || separator == "…"
+        confirm()
         val rejected = undone?.takeIf { it.typed == typed }
+        val piece = Piece(typed, typed, memory.tapsBefore(typed.length), before, suggestions.score)
+        if (ends && rejected == null && joinLast(piece, separator)) return
         val fix = when {
             !ends -> null
             // "mañana " + borrar + ",": se quería quitar el espacio, no la tilde.
@@ -235,22 +270,106 @@ class InputLogic(
             target.commit(fix)
             memory.replaced(typed.length, fix)
             lastCorrection = Correction(typed, fix, separator)
+            pending = lastCorrection
+            recent += lastCorrection!!
+            if (recent.size > 8) recent.removeFirst()
             if (separator == ".") dotted = lastCorrection
+            last = Piece(typed, fix, piece.taps, before, piece.score).takeIf { separator == " " && !glued }
         } else {
+            last = piece.takeIf { separator == " " && !glued && rejected == null }
             target.finishComposing()
             lastCorrection = null
             if (traits.learn && ends && !glued) {
-                if (rejected != null && separator == " ") listener.onCorrectionRejected(typed)
+                if (rejected != null && separator == " ") listener.onCorrectionRejected(typed, rejected.applied)
                 val word = typed.trimEnd('\'')
                 // Volver a cerrar una palabra que ya estaba escrita no es repetirla.
                 if (word.length > 1 && (typed != protectedWord || rejected != null)) listener.onWordKept(word)
             }
         }
-        if (traits.learn && !glued) listener.onWordDone(fix ?: typed)
+        if (traits.learn && !glued) {
+            if (ends && rejected == null) rewritten(fix ?: typed)
+            done(fix ?: typed)
+        }
+        reopened = null
+        draft = ""
         protectedWord = null
         undone = null
         glued = false
         composing.setLength(0)
+    }
+
+    /** ¿Eran esta palabra y la anterior una sola, partida por un toque en la barra? */
+    private fun joinLast(now: Piece, separator: String): Boolean {
+        val first = last
+        last = null
+        if (first == null || !traits.correct || glued || now.typed == protectedWord || first.typed.length + now.typed.length > 20) return false
+        val tap = memory.tapAt(now.typed.length + 1) ?: return false
+        val shown = "${first.shown} ${now.typed}"
+        if (target.textBefore(shown.length) != shown) return false
+        val decoder = decoder() ?: return false
+        decoder.look(first.before)
+        val typed = "${first.typed} ${now.typed}"
+        val word = decoder.join(typed, first.taps + tap + now.taps, first.score + now.score)
+        if (word == null) {
+            decoder.look(before)
+            return false
+        }
+        target.commit("")
+        target.deleteBefore(first.shown.length + 1)
+        target.commit(word)
+        memory.replaced(shown.length, word)
+        lastCorrection = Correction(shown, word, separator)
+        pending = null
+        before = first.before
+        if (traits.learn) done(word)
+        reopened = null
+        draft = ""
+        protectedWord = null
+        undone = null
+        composing.setLength(0)
+        return true
+    }
+
+    /** Una frase corregida puede traer dos palabras: "holanque" → "hola que". */
+    private fun done(text: String) {
+        for (word in text.split(' ')) {
+            listener.onWordDone(word, before)
+            before = Before(word.lowercase(), before.first)
+        }
+    }
+
+    /** La corrección anterior no se ha deshecho: era buena. */
+    private fun confirm() {
+        pending?.let { if (traits.learn) listener.onCorrectionKept(it.typed, it.applied) }
+        pending = null
+    }
+
+    /** La palabra ha acabado siendo [final]: si antes fue otra parecida, eso enseña en qué se equivoca. */
+    private fun rewritten(final: String) {
+        val old = reopened
+        if (old != null) {
+            val typed = recent.lastOrNull { it.applied.equals(old, true) }?.typed ?: old
+            if (alike(typed, final)) listener.onFixed(typed, final, sure = true)
+        } else if (draft.length >= final.length - 1 && alike(draft, final)) {
+            listener.onFixed(draft, final, sure = false)
+        }
+    }
+
+    private fun alike(a: String, b: String): Boolean {
+        if (a.length < 3 || b.length < 3 || a.equals(b, true) || kotlin.math.abs(a.length - b.length) > 2) return false
+        val x = Letters.fold(a)
+        val y = Letters.fold(b)
+        val row = IntArray(y.length + 1) { it }
+        for (i in 1..x.length) {
+            var corner = row[0]
+            row[0] = i
+            for (j in 1..y.length) {
+                val up = row[j]
+                row[j] = minOf(up + 1, row[j - 1] + 1, corner + if (x[i - 1] == y[j - 1]) 0 else 1)
+                corner = up
+            }
+        }
+        return row[y.length] <= if (y.length < 5) 1 else 2
     }
 
     /** Texto que no sale de las teclas: algo pegado, un emoji del panel… No enseña nada de los toques. */
@@ -284,7 +403,10 @@ class InputLogic(
             // Predicción: la palabra siguiente, sin haber tecleado nada.
             target.batch { put("$word ", null) }
             autoSpace = true
-            if (traits.learn) listener.onWordDone(word)
+            flowing = true
+            reopened = null
+            confirm()
+            if (traits.learn) done(word)
             refresh()
             return
         }
@@ -292,10 +414,17 @@ class InputLogic(
             val typed = composing.toString()
             target.commit(word)
             if (word != typed) memory.replaced(typed.length, word)
+            confirm()
             if (traits.learn && !glued) {
                 if (word == typed && (typed != protectedWord || undone != null)) listener.onWordKept(word)
-                listener.onWordDone(word)
+                val old = reopened ?: typed
+                // Elegir "porque" al teclear "xq" enseña una abreviatura; completar "hol" → "hola", no.
+                if (!word.startsWith(old, true)) listener.onFixed(old, word, sure = true)
+                done(word)
             }
+            flowing = true
+            reopened = null
+            draft = ""
             // El espacio, solo si detrás no hay nada: al arreglar una palabra anterior ya está puesto,
             // y en una dirección ("yo@gmail" + ".com") estorba.
             val next = target.textAfter(1)
@@ -314,6 +443,7 @@ class InputLogic(
     fun backspace(repeating: Boolean = false) {
         autoSpace = false
         lastSpaceAt = 0
+        flowing = false
         val fixed = lastCorrection
         lastCorrection = null
         when {
@@ -326,6 +456,7 @@ class InputLogic(
             fixed != null && target.textBefore(fixed.applied.length + fixed.separator.length) == fixed.applied + fixed.separator ->
                 undo(fixed)
             composing.isNotEmpty() -> {
+                if (composing.length > draft.length) draft = composing.toString()
                 composing.setLength(composing.length - 1)
                 if (composing.isEmpty()) target.commit("") else target.compose(composing.toString())
                 memory.erased(1)
@@ -370,11 +501,17 @@ class InputLogic(
         target.deleteBefore(length)
         // Lo corregido no era errata: se olvida sin culpar a nadie.
         memory.reset(memory.absoluteCursor - length)
+        if (' ' in fixed.typed) {
+            // Eran dos palabras de verdad: vuelven como estaban, ya cerradas.
+            put(fixed.typed + fixed.separator, null)
+            return@batch
+        }
         composing.append(fixed.typed)
         target.compose(fixed.typed)
         fixed.typed.forEach { memory.typed(it, null) }
         protectedWord = fixed.typed
         undone = fixed
+        pending = null
         dotted = null
     }
 
@@ -398,6 +535,9 @@ class InputLogic(
         if (word.isEmpty() || word.length > 24 || !target.recompose(word.length)) return
         composing.append(word)
         protectedWord = word
+        reopened = word
+        draft = ""
+        look(before.dropLast(word.length))
         glued = isGlue(before.dropLast(word.length))
         if (!memory.endsWith(word)) {
             memory.reset(memory.absoluteCursor - word.length)
@@ -412,19 +552,41 @@ class InputLogic(
 
     private fun refresh() {
         val word = composing.toString()
+        val decoder = if (traits.suggest) decoder() else null
         publish(
-            if (word.isEmpty() || !traits.suggest) Suggestions.NONE
-            else decoder()?.suggest(word, memory.tapsBefore(word.length)) ?: Suggestions.NONE,
+            when {
+                decoder == null -> Suggestions.NONE
+                word.isNotEmpty() -> decoder.suggest(word, memory.tapsBefore(word.length), before)
+                else -> {
+                    val text = target.textBefore(CONTEXT)
+                    look(text)
+                    val next = decoder.predict()
+                    val propose = flowing && traits.predict && text.lastOrNull()?.isWhitespace() == true && !target.hasSelection()
+                    val capital = propose && target.wantsCapital()
+                    Suggestions(
+                        "",
+                        if (propose) next.words.map { if (capital) it.replaceFirstChar(Char::uppercaseChar) else it } else emptyList(),
+                        null, next.odds,
+                    )
+                }
+            },
         )
+    }
+
+    /** Lo que hay antes del cursor cambia qué palabras vienen a cuento. */
+    private fun look(text: String) {
+        before = Before.of(text)
+        decoder()?.look(before)
     }
 
     private fun publish(value: Suggestions) {
         // Una palabra protegida se sigue pudiendo cambiar a mano, pero no sola.
-        suggestions = if (value.typed == protectedWord || glued || !traits.correct) Suggestions(value.typed, value.words, null) else value
+        suggestions = if (value.typed == protectedWord || glued || !traits.correct) Suggestions(value.typed, value.words, null, value.odds) else value
         listener.onSuggestions(suggestions)
     }
 
     companion object {
+        private const val CONTEXT = 64
         private const val CLOSING = ".,;:!?)"
         private const val DOUBLE_SPACE_MS = 700L
         private val DOMAINS = "com es org net eu info gob edu io app cat gal eus pt br uk mx ar co cl pe tv".split(' ').toSet()

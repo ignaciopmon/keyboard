@@ -26,6 +26,7 @@ import io.github.ignaciopmon.meaculpa.core.Key
 import io.github.ignaciopmon.meaculpa.core.Layouts
 import io.github.ignaciopmon.meaculpa.core.Page
 import io.github.ignaciopmon.meaculpa.ime.Brain
+import io.github.ignaciopmon.meaculpa.ime.KeyShape
 import io.github.ignaciopmon.meaculpa.ime.Palettes
 import io.github.ignaciopmon.meaculpa.ime.Profile
 import io.github.ignaciopmon.meaculpa.ime.Settings
@@ -49,6 +50,8 @@ class MainActivity : Activity() {
     private lateinit var numbers: LinearLayout
     private lateinit var confusions: TextView
     private lateinit var privacy: TextView
+    private lateinit var look: TextView
+    private lateinit var scroll: ScrollView
     private val refresh = { showLearned() }
 
     override fun onCreate(state: Bundle?) {
@@ -58,7 +61,7 @@ class MainActivity : Activity() {
         val palette = Palettes.of(this, brain.settings.theme, brain.settings.wallpaper)
         ui = Ui(this, palette)
         val content = build()
-        val scroll = ScrollView(this).apply {
+        scroll = ScrollView(this).apply {
             id = R.id.scroll
             isVerticalScrollBarEnabled = false
             addView(FrameLayout(context).apply {
@@ -69,6 +72,17 @@ class MainActivity : Activity() {
         val frame = FrameLayout(this).apply { addView(scroll) }
         setContentView(frame)
         Ui.edgeToEdge(this, frame, palette)
+        if (state == null) jump(intent)
+    }
+
+    override fun onNewIntent(intent: Intent) {
+        super.onNewIntent(intent)
+        jump(intent)
+    }
+
+    /** Desde el teclado se puede venir a una sección concreta. */
+    private fun jump(intent: Intent) {
+        if (intent.getStringExtra(SECTION) == LOOK) scroll.post { scroll.smoothScrollTo(0, (look.top - ui.dp(8)).coerceAtLeast(0)) }
     }
 
     override fun onStart() {
@@ -121,10 +135,14 @@ class MainActivity : Activity() {
             add(numbers, dp(24))
             confusions = text("", 14.5f, palette.muted)
             add(confusions, dp(12))
+            add(button(getString(R.string.words_title), false) {
+                startActivity(Intent(this@MainActivity, WordsActivity::class.java))
+            }, dp(16))
 
             typing(this)
             languages(this)
             look(this)
+            bar(this)
             privacy(this)
         }
     }
@@ -202,7 +220,7 @@ class MainActivity : Activity() {
     /** Las teclas en un punto de la historia; entre dos momentos guardados se interpola. */
     private fun at(progress: Int): Geometry {
         val history = profile.history
-        val moments = listOf(Geometry(layout)) + history.map { Geometry(layout, it.model.fit(layout)) } + profile.geometry(layout)
+        val moments = listOf(Geometry(layout)) + history.map { Geometry(layout, it.model.fit(layout, now = false)) } + profile.geometry(layout, now = false)
         val where = progress / 1000f * (moments.size - 1)
         val i = where.toInt().coerceAtMost(moments.size - 2)
         return moments[i].lerp(moments[i + 1], where - i)
@@ -211,7 +229,7 @@ class MainActivity : Activity() {
     private fun showLearned() = with(ui) {
         val stats = profile.stats
         map.learned = stats.taps > 0
-        map.show(profile.geometry(layout))
+        map.show(profile.geometry(layout, now = false))
         timeBar.max = 1000
         timeBar.progress = 1000
         timeline.visibility = if (profile.history.isEmpty()) View.GONE else View.VISIBLE
@@ -250,11 +268,11 @@ class MainActivity : Activity() {
     private fun describe(key: Key): String {
         val shown = name(key.char ?: ' ').replaceFirstChar { it.uppercaseChar() } + ":"
         if (profile.model.stats[key.id] == null) return getString(R.string.map_key_unknown, shown)
-        val fit = profile.geometry(layout).fits[layout.keys.indexOf(key)]
+        val fit = profile.geometry(layout, now = false).fits[layout.keys.indexOf(key)]
         val screen = resources.displayMetrics
         val x = fit.dx * screen.widthPixels / 10f / screen.xdpi * 25.4f
-        val row = if (Ui.isLandscape(this)) 40f else 55f
-        val y = fit.dy * row * screen.density * brain.settings.height / 100f / screen.ydpi * 25.4f
+        val row = profile.keyHeight.takeIf { it > 0 } ?: 55f
+        val y = fit.dy * row * screen.density / screen.ydpi * 25.4f
         fun mm(v: Float) = "%.1f".format(SPANISH, abs(v))
         val parts = listOfNotNull(
             if (abs(x) < 0.25f) null else getString(if (x < 0) R.string.map_left else R.string.map_right, mm(x)),
@@ -275,10 +293,20 @@ class MainActivity : Activity() {
         parent.add(heading(R.string.section_typing))
         parent.add(card(
             toggle(getString(R.string.opt_adapt), getString(R.string.opt_adapt_text), s.adapt) { s.adapt = it },
-            toggle(getString(R.string.opt_molded), getString(R.string.opt_molded_text), s.molded) { s.molded = it },
             toggle(getString(R.string.opt_correct), getString(R.string.opt_correct_text), s.correct) { s.correct = it },
             toggle(getString(R.string.opt_suggest), null, s.suggest) { s.suggest = it },
+            toggle(getString(R.string.opt_predict), getString(R.string.opt_predict_text), s.predict) { s.predict = it },
             toggle(getString(R.string.opt_confess), getString(R.string.opt_confess_text), s.confess) { s.confess = it },
+        ))
+    }
+
+    private fun bar(parent: LinearLayout) = with(ui) {
+        val s = brain.settings
+        parent.add(heading(R.string.section_bar))
+        parent.add(card(
+            toggle(getString(R.string.opt_clipboard), getString(R.string.opt_clipboard_text), s.clipboard) { s.clipboard = it },
+            toggle(getString(R.string.opt_clipboard_chip), null, s.clipboardChip) { s.clipboardChip = it },
+            toggle(getString(R.string.shortcut_incognito), getString(R.string.opt_incognito_text), s.incognito) { s.incognito = it },
         ))
     }
 
@@ -297,7 +325,7 @@ class MainActivity : Activity() {
 
     private fun look(parent: LinearLayout) = with(ui) {
         val s = brain.settings
-        parent.add(heading(R.string.section_look))
+        parent.add(heading(R.string.section_look).also { look = it })
         parent.add(segments(resources.getStringArray(R.array.themes).toList(), s.theme.ordinal) {
             s.theme = Theme.entries[it]
             recreate()
@@ -306,7 +334,12 @@ class MainActivity : Activity() {
         if (android.os.Build.VERSION.SDK_INT >= android.os.Build.VERSION_CODES.S) {
             rows += toggle(getString(R.string.opt_wallpaper), null, s.wallpaper) { s.wallpaper = it; recreate() }
         }
+        rows += toggle(getString(R.string.opt_round), null, s.keyShape == KeyShape.ROUND) { s.keyShape = if (it) KeyShape.ROUND else KeyShape.CLASSIC }
+        rows += toggle(getString(R.string.opt_borders), null, s.borders) { s.borders = it }
+        rows += toggle(getString(R.string.opt_molded), getString(R.string.opt_molded_text), s.molded) { s.molded = it }
         rows += toggle(getString(R.string.opt_number_row), null, s.numberRow) { s.numberRow = it }
+        rows += toggle(getString(R.string.opt_emoji_key), null, s.emojiKey) { s.emojiKey = it }
+        rows += toggle(getString(R.string.opt_popups), null, s.popups) { s.popups = it }
         rows += toggle(getString(R.string.opt_footprints), null, s.footprints) { s.footprints = it }
         rows += toggle(getString(R.string.opt_vibrate), null, s.vibrate) { s.vibrate = it }
         rows += heightBar()

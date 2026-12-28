@@ -8,6 +8,16 @@ fun dictionary(lang: String): Dictionary = dictionaries.getOrPut(lang) {
     File("src/main/assets/dict/$lang.txt").bufferedReader().use(Dictionary::read)
 }
 
+private val contexts = HashMap<String, ContextModel>()
+
+fun context(lang: String): ContextModel = contexts.getOrPut(lang) {
+    File("src/main/assets/context/$lang.bin").inputStream().use(ContextModel::read)
+}
+
+private fun list(name: String) = File("src/main/assets/dict/$name.txt").readText().split(Regex("\\s+")).toSet()
+val RUDE = list("rude")
+val CHAT = list("chat")
+
 val LETTERS = Layouts.of(Page.LETTERS, false)
 
 /** Toque sobre el centro de la tecla de [c], desplazado. */
@@ -62,10 +72,17 @@ class Session(langs: List<String> = listOf("es"), text: String = "") : InputList
     val kept = ArrayList<String>()
     val rejected = HashSet<String>()
     var suggestions = Suggestions.NONE
-    val mix = LanguageMix(langs.map(::dictionary))
+    val habits = Habits()
+    val fixed = ArrayList<String>()
+    val mix = LanguageMix(langs.map { Expectation(dictionary(it), context(it), habits) })
     val memory = TypingMemory({ LETTERS }, model, stats)
-    val logic = InputLogic(field, memory, this) { Decoder(geometry, mix.sources(), rejected) }
+    val logic = InputLogic(field, memory, this) { decoder }
+    private var decoder = newDecoder()
+    /** Si lo que se va escribiendo ayuda a leer cada toque. */
+    var aim = true
     var clock = 0L
+
+    private fun newDecoder() = Decoder(geometry, mix.sources(), rejected, habits, RUDE, CHAT)
 
     init { logic.start(FieldTraits(), field.cursor) }
 
@@ -73,14 +90,24 @@ class Session(langs: List<String> = listOf("es"), text: String = "") : InputList
     override fun onLearned(blames: List<Blame>) {
         this.blames += blames
         geometry = Geometry(LETTERS, model.fit(LETTERS))
+        decoder = newDecoder()
     }
     override fun onWordKept(word: String) { kept += word }
-    override fun onWordDone(word: String) { mix.saw(word) }
-    override fun onCorrectionRejected(word: String) { rejected += word.lowercase() }
+    override fun onWordDone(word: String, before: Before) {
+        if (mix.saw(word)) decoder = newDecoder()
+        if (mix.sources().any { it.frequency(word) >= 0 }) habits.saw(word, before)
+    }
+    override fun onCorrectionRejected(word: String, offered: String) {
+        rejected += word.lowercase()
+        habits.refused(word, offered)
+        decoder = newDecoder()
+    }
+    override fun onCorrectionKept(typed: String, applied: String) { habits.kept++; habits.fixed(typed, applied, false); fixed += "$typed→$applied" }
+    override fun onFixed(typed: String, meant: String, sure: Boolean) { habits.fixed(typed, meant, sure); fixed += "$typed${if (sure) "⇒" else "→"}$meant" }
 
     fun press(x: Float, y: Float) {
         clock += 1000
-        val key = geometry.hitTest(x, y)
+        val key = geometry.hitTest(x, y, suggestions.odds.takeIf { aim })
         when (key.kind) {
             KeyKind.CHAR, KeyKind.SPACE -> logic.type(key.char.toString(), Tap(x, y, key.id), clock)
             KeyKind.BACKSPACE -> logic.backspace()

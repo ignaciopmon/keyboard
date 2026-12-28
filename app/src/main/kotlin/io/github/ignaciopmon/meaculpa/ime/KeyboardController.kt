@@ -3,6 +3,7 @@ package io.github.ignaciopmon.meaculpa.ime
 import android.content.Context
 import android.os.SystemClock
 import io.github.ignaciopmon.meaculpa.R
+import io.github.ignaciopmon.meaculpa.core.Before
 import io.github.ignaciopmon.meaculpa.core.Blame
 import io.github.ignaciopmon.meaculpa.core.Decoder
 import io.github.ignaciopmon.meaculpa.core.FieldTraits
@@ -71,9 +72,15 @@ class KeyboardController(
         }
     var strip: StripView? = null
 
-    init { brain.observe(onBrainChange) }
+    init {
+        brain.observe(onBrainChange)
+        brain.onMix = ::rebuildDecoder
+    }
 
-    fun dispose() = brain.ignore(onBrainChange)
+    fun dispose() {
+        brain.ignore(onBrainChange)
+        brain.onMix = {}
+    }
 
     private fun newMemory() = TypingMemory({ letters }, profile.model, profile.stats)
 
@@ -82,6 +89,8 @@ class KeyboardController(
         lastStart = Start(traits, landscape, action)
         brain.ensurePersonal()
         profile = brain.profile(landscape)
+        // Han pasado unos segundos o unas horas: quizá ya no se coge el móvil igual.
+        profile.model.posture.fade(0.5)
         letters = Layouts.of(Page.LETTERS, settings.numberRow, settings.emojiKey)
         layouts = Page.entries.associateWith { if (it == Page.LETTERS) letters else Layouts.of(it, settings.numberRow, settings.emojiKey) }
         memory = newMemory()
@@ -104,6 +113,7 @@ class KeyboardController(
                 correct = traits.correct && settings.correct,
                 learn = traits.learn && !settings.incognito,
                 spaceAfterPunctuation = traits.spaceAfterPunctuation,
+                predict = settings.predict && settings.suggest,
             ),
             cursor,
         )
@@ -161,7 +171,7 @@ class KeyboardController(
 
     private fun rebuildDecoder() {
         // El decodificador usa siempre tu puntería real, aunque las teclas no se muevan.
-        decoder = brain.sources.takeIf { it.isNotEmpty() }?.let { Decoder(profile.geometry(letters), it, brain.untouchable) }
+        decoder = brain.sources.takeIf { it.isNotEmpty() }?.let { Decoder(profile.geometry(letters), it, brain.untouchable, brain.habits, brain.rude, brain.chat) }
     }
 
     private fun turn(to: Page) {
@@ -248,6 +258,8 @@ class KeyboardController(
 
     override fun onSuggestions(suggestions: Suggestions) {
         strip?.suggestions = if (settings.suggest) suggestions else Suggestions.NONE
+        // Lo que se va escribiendo ayuda a leer el dedo solo cuando ya se le está ayudando con lo aprendido.
+        view?.odds = if (settings.adapt) suggestions.odds else null
     }
 
     override fun onLearned(blames: List<Blame>) {
@@ -272,6 +284,8 @@ class KeyboardController(
     private fun name(c: Char) = if (c == ' ') context.getString(R.string.space_name) else "«${c.lowercaseChar()}»"
 
     override fun onWordKept(word: String) = brain.keepWord(word)
-    override fun onWordDone(word: String) = brain.saw(word)
-    override fun onCorrectionRejected(word: String) = brain.neverCorrect(word)
+    override fun onWordDone(word: String, before: Before) = brain.saw(word, before)
+    override fun onCorrectionRejected(word: String, offered: String) = brain.neverCorrect(word, offered)
+    override fun onCorrectionKept(typed: String, applied: String) = brain.kept(typed, applied)
+    override fun onFixed(typed: String, meant: String, sure: Boolean) = brain.fixed(typed, meant, sure)
 }

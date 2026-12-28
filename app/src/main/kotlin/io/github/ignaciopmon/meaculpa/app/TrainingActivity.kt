@@ -19,6 +19,7 @@ import io.github.ignaciopmon.meaculpa.core.Key
 import io.github.ignaciopmon.meaculpa.core.KeyLayout
 import io.github.ignaciopmon.meaculpa.core.Layouts
 import io.github.ignaciopmon.meaculpa.core.Page
+import io.github.ignaciopmon.meaculpa.core.Practice
 import io.github.ignaciopmon.meaculpa.core.Tap
 import io.github.ignaciopmon.meaculpa.ime.Brain
 import io.github.ignaciopmon.meaculpa.ime.KeyboardView
@@ -91,7 +92,10 @@ class TrainingActivity : Activity() {
     }
 
     private fun begin() {
-        phrases = resources.getStringArray(R.array.training_phrases).toList().shuffled().take(ROUNDS)
+        phrases = Practice.choose(
+            resources.getStringArray(R.array.training_phrases).toList(),
+            { c -> letters.keyFor(c)?.let { profile.model.stats[it.id]?.n } ?: 0.0 }, ROUNDS,
+        )
         index = 0
         samples.clear()
         buttons.removeAllViews()
@@ -188,7 +192,7 @@ class TrainingActivity : Activity() {
     }
 
     private companion object {
-        const val ROUNDS = 4
+        const val ROUNDS = 5
         const val REACH = 1.1f
     }
 }

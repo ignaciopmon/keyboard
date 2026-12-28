@@ -56,6 +56,8 @@ class KeyboardView(context: Context, palette: Palette) : View(context) {
     var vibrate = true
     var popups = true
     var footprints = false
+    /** Lo que cuesta creer en cada tecla por lo que se está escribiendo; null si no viene al caso. */
+    var odds: FloatArray? = null
     /** Sin bordes, solo se pinta el fondo de las teclas especiales. */
     var borders = true
         set(value) { if (field != value) { field = value; invalidate() } }
@@ -325,7 +327,7 @@ class KeyboardView(context: Context, palette: Palette) : View(context) {
             return
         }
         // Después de lo anterior: el espacio pendiente puede haber devuelto el teclado a las letras.
-        val key = (targetGeometry ?: return).hitTest(x, y)
+        val key = (targetGeometry ?: return).hitTest(x, y, odds)
         val press = Press(key, x, y, px, py)
         presses[id] = press
         if (vibrate) performHapticFeedback(HapticFeedbackConstants.KEYBOARD_TAP)

@@ -52,7 +52,7 @@ class Ui(val context: Context, val palette: Palette) {
         cornerRadius = radius.toFloat() * density
     }
 
-    private fun pressable(color: Int, ink: Int, radius: Number) =
+    fun pressable(color: Int, ink: Int, radius: Number) =
         RippleDrawable(ColorStateList.valueOf(alpha(ink, 0.16f)), rounded(color, radius), rounded(-1, radius))
 
     fun paintButton(button: TextView, primary: Boolean) {

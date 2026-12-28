@@ -93,6 +93,27 @@ class Geometry(val layout: KeyLayout, val fits: Array<KeyFit>) {
     }
 
     /**
+     * Qué tecla se quería pulsar. En el centro de cada una manda siempre el dedo; cerca de una
+     * frontera decide también [odds], lo que cuesta creer en cada tecla por lo que se va escribiendo.
+     */
+    fun hitTest(x: Float, y: Float, odds: FloatArray?): Key {
+        val key = hitTest(x, y)
+        if (odds == null || odds.size != fits.size) return key
+        val own = layout.keys.indexOf(key)
+        if (odds[own].isNaN() || abs(key.offsetX(x)) < CORE_X && abs(y - key.cy) < CORE_Y) return key
+        var best = own
+        var least = cost(own, x, y) + odds[own]
+        for (i in fits.indices) {
+            if (i == own || odds[i].isNaN()) continue
+            val other = layout.keys[i]
+            if (abs(other.offsetX(x)) > REACH || abs(y - other.cy) > REACH) continue
+            val total = cost(i, x, y) + odds[i]
+            if (total < least) { least = total; best = i }
+        }
+        return layout.keys[best]
+    }
+
+    /**
      * Contorno de una tecla en unidades de teclado, en el sentido de las agujas del reloj.
      * [top] y [bottom] van de izquierda a derecha y comparten las esquinas con las vecinas.
      */
@@ -145,5 +166,9 @@ class Geometry(val layout: KeyLayout, val fits: Array<KeyFit>) {
         const val MAX_SLOPE = 0.22f
         private const val DECODER_SPREAD = 1.2f
         const val MAX_COST = 12f
+        /** Dentro de esto (desde la letra) una tecla no se discute. */
+        private const val CORE_X = 0.2f
+        private const val CORE_Y = 0.22f
+        private const val REACH = 0.95f
     }
 }

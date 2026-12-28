@@ -6,6 +6,7 @@ import android.text.Selection
 import android.view.View
 import android.view.inputmethod.BaseInputConnection
 import android.view.inputmethod.EditorInfo
+import io.github.ignaciopmon.meaculpa.core.Before
 import io.github.ignaciopmon.meaculpa.core.Blame
 import io.github.ignaciopmon.meaculpa.core.FieldTraits
 import io.github.ignaciopmon.meaculpa.core.InputListener
@@ -86,8 +87,8 @@ class EditorTargetTest {
         override fun onSuggestions(suggestions: Suggestions) = Unit
         override fun onLearned(blames: List<Blame>) = Unit
         override fun onWordKept(word: String) = Unit
-        override fun onWordDone(word: String) = Unit
-        override fun onCorrectionRejected(word: String) = Unit
+        override fun onWordDone(word: String, before: Before) = Unit
+        override fun onCorrectionRejected(word: String, offered: String) = Unit
     }
 
     /** Lo que debería quedar, borrando y escribiendo sobre una cadena normal. */

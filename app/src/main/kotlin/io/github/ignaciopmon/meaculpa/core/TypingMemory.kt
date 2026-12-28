@@ -137,6 +137,9 @@ class TypingMemory(
         return text.indices.all { slots[cursor - text.length + it].char == text[it] }
     }
 
+    /** El toque que hay [back] letras antes del cursor. */
+    fun tapAt(back: Int): Tap? = slots.getOrNull(cursor - back)?.tap
+
     fun tapsBefore(count: Int): List<Tap?> = List(count) { slots.getOrNull(cursor - count + it)?.tap }
 
     /**
