@@ -128,6 +128,12 @@ class KeyboardPainter(private val context: Context, var palette: Palette) {
         canvas.drawPath(painted.path, fill)
     }
 
+    fun fill(canvas: Canvas, path: Path, color: Int) {
+        fill.style = Paint.Style.FILL
+        fill.color = color
+        canvas.drawPath(path, fill)
+    }
+
     fun outline(canvas: Canvas, painted: PaintedKey, color: Int, width: Float) {
         fill.style = Paint.Style.STROKE
         fill.strokeWidth = width

@@ -30,7 +30,7 @@ enum class Edit { LEFT, RIGHT, UP, DOWN, START, END, SELECT, SELECT_ALL, COPY, C
 /** Un panel que ocupa el sitio de las teclas mientras está abierto. */
 interface Panel {
     val view: View
-    /** Trae su propia cabecera y tapa también la tira. */
+    /** Trae su propia cabecera y tapa también la tira. Si cambia estando abierto, basta con `requestLayout()`. */
     val coversStrip: Boolean
     fun onOpen() = Unit
     fun onClose() = Unit
@@ -44,6 +44,10 @@ interface Desk {
     val editor: EditorInfo?
     /** False en contraseñas, campos privados y modo incógnito: no se guarda nada de lo que se use. */
     val remembers: Boolean
+    /** Accesos que ahora mismo están puestos. */
+    val active: Set<Shortcut> get() = emptySet()
+    /** Quien cumple [edit]: dice si se está seleccionando y si hay algo seleccionado. */
+    val editing: Editing? get() = null
 
     fun show(place: Place)
     fun run(shortcut: Shortcut)

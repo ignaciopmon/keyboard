@@ -1,0 +1,28 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <!-- Menú de accesos -->
+    <string name="panels_menu_edit">Editar texto</string>
+    <string name="panels_customize">Personalizar accesos</string>
+    <string name="panels_customize_hint">Mantén pulsado y arrastra para personalizar</string>
+    <string name="panels_customize_done">Terminar de personalizar</string>
+    <string name="panels_move_before">Mover antes</string>
+    <string name="panels_move_after">Mover después</string>
+    <item name="panels_before" type="id" />
+    <item name="panels_after" type="id" />
+
+    <!-- Edición de texto -->
+    <string name="panels_edit_title">Edición de texto</string>
+    <string name="panels_back">Volver a las teclas</string>
+    <string name="panels_left">Izquierda</string>
+    <string name="panels_right">Derecha</string>
+    <string name="panels_up">Arriba</string>
+    <string name="panels_down">Abajo</string>
+    <string name="panels_start">Ir al principio</string>
+    <string name="panels_end">Ir al final</string>
+    <string name="panels_select">Seleccionar</string>
+    <string name="panels_select_all">Seleccionar todo</string>
+    <string name="panels_cut">Cortar</string>
+    <string name="panels_copy">Copiar</string>
+    <string name="panels_paste">Pegar</string>
+    <string name="panels_erase">Borrar</string>
+</resources>

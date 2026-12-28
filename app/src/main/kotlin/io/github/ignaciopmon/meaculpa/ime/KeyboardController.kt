@@ -146,6 +146,9 @@ class KeyboardController(
         updateShift()
     }
 
+    /** Da por escrita la palabra en curso, sin volver a abrirla: se va a mover el cursor o a cambiar el texto. */
+    fun settle(cursor: Int) = logic.cursorMoved(cursor, selection = true)
+
     private fun languageLabel(): String {
         val names = context.resources.getStringArray(R.array.language_names)
         val chosen = Settings.LANGUAGES.withIndex().filter { it.value in settings.languages }
