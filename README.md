@@ -77,10 +77,10 @@ Sin configurar nada se firma con la clave de depuración de tu ordenador. Para q
 
 ## Dónde está cada cosa
 
-- `core/`: lo que no depende de Android. `TouchModel` (dónde caen los dedos), `Geometry` (reparto de la superficie), `TypingMemory` (de quién es la culpa), `Context` y `Expectation` (qué palabra viene), `Habits` (cómo escribes tú), `Decoder` (sugerencias), `InputLogic` (escritura).
+- `core/`: lo que no depende de Android. `TouchModel` (dónde caen los dedos), `Geometry` (reparto de la superficie), `TypingMemory` (de quién es la culpa), `Context` y `Expectation` (qué palabra viene), `Habits` (cómo escribes tú), `Decoder` (sugerencias), `Glider` (palabras en un trazo sin levantar el dedo), `InputLogic` (escritura).
 - `ime/`: el teclado. `KeyboardView` lo dibuja y recibe los toques, `StripView` es la barra, cada panel tiene su archivo y `MeaCulpaService` habla con Android.
 - `app/`: la app, con el mapa de tus pulgares, lo aprendido, el entrenamiento y los ajustes.
-- `tools/`: lo que genera los diccionarios, el modelo de lenguaje y la lista de emojis.
+- `tools/`: lo que genera los diccionarios, el modelo de lenguaje, la lista de emojis y los pesos con los que se leen los trazos.
 
 ## Datos de terceros
 
