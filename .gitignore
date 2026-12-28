@@ -1,0 +1,13 @@
+.gradle/
+.kotlin/
+build/
+local.properties
+.idea/
+*.iml
+*.apk
+*.aab
+
+# La clave con la que se firma la app nunca se sube: el repositorio es público.
+keystore.properties
+*.jks
+*.keystore

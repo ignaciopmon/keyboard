@@ -1,0 +1,105 @@
+package io.github.ignaciopmon.meaculpa.app
+
+import android.app.Activity
+import android.graphics.Bitmap
+import android.graphics.Canvas
+import android.os.Looper
+import android.view.MotionEvent
+import android.view.View
+import android.view.ViewGroup
+import android.widget.TextView
+import io.github.ignaciopmon.meaculpa.R
+import io.github.ignaciopmon.meaculpa.core.Letters
+import io.github.ignaciopmon.meaculpa.ime.Brain
+import io.github.ignaciopmon.meaculpa.ime.KeyboardView
+import io.github.ignaciopmon.meaculpa.ime.Theme
+import org.junit.Assert.assertEquals
+import org.junit.Assert.assertTrue
+import org.junit.Test
+import org.junit.runner.RunWith
+import org.robolectric.Robolectric
+import org.robolectric.RobolectricTestRunner
+import org.robolectric.RuntimeEnvironment
+import org.robolectric.Shadows.shadowOf
+import org.robolectric.annotation.Config
+import org.robolectric.annotation.GraphicsMode
+import java.io.File
+import java.time.Duration
+import java.util.Random
+
+@RunWith(RobolectricTestRunner::class)
+@GraphicsMode(GraphicsMode.Mode.NATIVE)
+@Config(sdk = [35], qualifiers = "es-w411dp-h891dp-port-420dpi")
+class AppUiTest {
+    private fun pass(ms: Long) = shadowOf(Looper.getMainLooper()).idleFor(Duration.ofMillis(ms))
+
+    private fun views(root: View): List<View> =
+        listOf(root) + if (root is ViewGroup) (0 until root.childCount).flatMap { views(root.getChildAt(it)) } else emptyList()
+
+    private fun Activity.texts() = views(window.decorView).filterIsInstance<TextView>().filter { it.isShown }.map { it.text.toString() }
+
+    private fun picture(name: String, of: View) {
+        val bitmap = Bitmap.createBitmap(of.width, of.height, Bitmap.Config.ARGB_8888)
+        of.draw(Canvas(bitmap))
+        File("build/pictures").mkdirs()
+        File("build/pictures/$name.png").outputStream().use { bitmap.compress(Bitmap.CompressFormat.PNG, 100, it) }
+    }
+
+    private fun Activity.tap(x: Float, y: Float, view: View) {
+        for (action in listOf(MotionEvent.ACTION_DOWN, MotionEvent.ACTION_UP)) {
+            MotionEvent.obtain(0, 0, action, x, y, 0).also { view.dispatchTouchEvent(it); it.recycle() }
+        }
+    }
+
+    private fun train(random: Random): Activity {
+        val activity = Robolectric.buildActivity(TrainingActivity::class.java).setup().get()
+        pass(100)
+        val keyboard = views(activity.window.decorView).filterIsInstance<KeyboardView>().single()
+        val all = activity.resources.getStringArray(R.array.training_phrases)
+        repeat(4) { round ->
+            val phrase = activity.texts().single { it in all }
+            phrase.forEachIndexed { i, c ->
+                val painted = keyboard.painter.keys.first { it.key.id == if (c == ' ') "space" else Letters.base(c).toString() }
+                val right = painted.key.cx > 5
+                val x = painted.cx + ((if (right) -0.2f else 0.22f) + random.nextGaussian().toFloat() * 0.17f) * keyboard.painter.unitX
+                val y = painted.cy + (0.17f + random.nextGaussian().toFloat() * 0.14f) * keyboard.painter.unitY
+                activity.tap(x, y, keyboard)
+                pass(60)
+                if (round == 0 && i == 20) picture("entrenar", activity.window.decorView)
+            }
+            pass(700)
+            if (round == 0) picture("entrenar-frase", activity.window.decorView)
+            pass(1000)
+        }
+        return activity
+    }
+
+    @Test fun `el entrenamiento ensena de verdad`() {
+        val brain = Brain.get(RuntimeEnvironment.getApplication())
+        brain.settings.wallpaper = false
+        brain.forget()
+        val main = Robolectric.buildActivity(MainActivity::class.java).setup().get()
+        picture("inicio", main.window.decorView)
+
+        val activity = train(Random(5))
+        picture("entrenar-fin", activity.window.decorView)
+        val result = activity.texts().single { "habrían fallado" in it }
+        val (_, before, after) = Regex("\\d+").findAll(result).map { it.value.toInt() }.toList()
+        assertTrue(result, after < before)
+        assertTrue(brain.portrait.stats.taps > 180)
+
+        val again = Robolectric.buildActivity(MainActivity::class.java).setup().get()
+        val content = (again.findViewById<View>(R.id.scroll) as ViewGroup).getChildAt(0)
+        picture("inicio-entrenado", content)
+        assertTrue(again.texts().any { it == brain.portrait.stats.taps.toString() })
+
+        brain.settings.theme = Theme.DARK
+        val dark = Robolectric.buildActivity(MainActivity::class.java).setup().get()
+        picture("inicio-oscuro", dark.window.decorView)
+        brain.settings.theme = Theme.SYSTEM
+
+        brain.forget()
+        assertEquals(0, brain.portrait.stats.taps)
+        assertTrue(brain.portrait.model.stats.isEmpty())
+    }
+}

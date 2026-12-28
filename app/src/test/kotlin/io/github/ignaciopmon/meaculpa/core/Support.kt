@@ -1,0 +1,100 @@
+package io.github.ignaciopmon.meaculpa.core
+
+import java.io.File
+
+val dictionaries = HashMap<String, Dictionary>()
+
+fun dictionary(lang: String): Dictionary = dictionaries.getOrPut(lang) {
+    File("src/main/assets/dict/$lang.txt").bufferedReader().use(Dictionary::read)
+}
+
+val LETTERS = Layouts.of(Page.LETTERS, false)
+
+/** Toque sobre el centro de la tecla de [c], desplazado. */
+fun tapOn(c: Char, dx: Float = 0f, dy: Float = 0f, geometry: Geometry = Geometry(LETTERS)): Pair<Char, Tap> {
+    val key = LETTERS.keyFor(c)!!
+    val x = key.cx + dx
+    val y = key.cy + dy
+    val hit = geometry.hitTest(x, y)
+    return (hit.char ?: '#') to Tap(x, y, hit.id)
+}
+
+/** Campo de texto de mentira con las mismas reglas que un InputConnection. */
+class FakeField(var text: String = "", var cursor: Int = text.length) : TextTarget {
+    var composeStart = -1
+    var composeEnd = -1
+    var actions = 0
+    var multiline = true
+    var selectionEnd = -1
+
+    private fun replaceComposing(new: String) {
+        if (selectionEnd > cursor) { text = text.removeRange(cursor, selectionEnd); selectionEnd = -1 }
+        val start = if (composeStart >= 0) composeStart else cursor
+        val end = if (composeStart >= 0) composeEnd else cursor
+        text = text.replaceRange(start, end, new)
+        cursor = start + new.length
+    }
+
+    override fun commit(text: String) { replaceComposing(text); composeStart = -1 }
+    override fun compose(text: String) {
+        val start = if (composeStart >= 0) composeStart else cursor
+        replaceComposing(text)
+        composeStart = start; composeEnd = start + text.length
+    }
+    override fun finishComposing() { composeStart = -1 }
+    override fun recompose(length: Int): Boolean { composeStart = cursor - length; composeEnd = cursor; return true }
+    override fun deleteBefore(length: Int) { text = text.removeRange(cursor - length, cursor); cursor -= length }
+    override fun textBefore(length: Int) = text.substring(0, cursor).takeLast(length)
+    override fun textAfter(length: Int) = text.substring(cursor).take(length)
+    override fun hasSelection() = selectionEnd > cursor
+    override fun wantsCapital() = false
+    override fun enter(): Boolean { if (multiline) commit("\n") else actions++; return multiline }
+    override fun sendBackspace() = Unit
+    override fun batch(block: () -> Unit) = block()
+}
+
+class Session(langs: List<String> = listOf("es"), text: String = "") : InputListener {
+    val field = FakeField(text)
+    val model = TouchModel()
+    val stats = LearningStats()
+    var geometry = Geometry(LETTERS)
+    val blames = ArrayList<Blame>()
+    val kept = ArrayList<String>()
+    var suggestions = Suggestions.NONE
+    private val sources = langs.map { Source(dictionary(it)) }
+    val memory = TypingMemory({ LETTERS }, model, stats)
+    val logic = InputLogic(field, memory, this) { Decoder(geometry, sources) }
+    var clock = 0L
+
+    init { logic.start(FieldTraits(), field.cursor) }
+
+    override fun onSuggestions(suggestions: Suggestions) { this.suggestions = suggestions }
+    override fun onLearned(blames: List<Blame>) {
+        this.blames += blames
+        geometry = Geometry(LETTERS, model.fit(LETTERS))
+    }
+    override fun onWordKept(word: String) { kept += word }
+
+    fun press(x: Float, y: Float) {
+        clock += 1000
+        val key = geometry.hitTest(x, y)
+        when (key.kind) {
+            KeyKind.CHAR, KeyKind.SPACE -> logic.type(key.char.toString(), Tap(x, y, key.id), clock)
+            KeyKind.BACKSPACE -> logic.backspace()
+            else -> Unit
+        }
+    }
+
+    /** Teclea pulsando los centros; «<» borra. */
+    fun type(text: String): Session {
+        for (c in text) when (c) {
+            '<' -> logic.backspace()
+            else -> {
+                val key = LETTERS.keyFor(c)
+                if (key == null || Letters.base(c) != c) { clock += 1000; logic.type(c.toString(), null, clock) }
+                else press(key.cx, key.cy)
+            }
+        }
+        return this
+    }
+}

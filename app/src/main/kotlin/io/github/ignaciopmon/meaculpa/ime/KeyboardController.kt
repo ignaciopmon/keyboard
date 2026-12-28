@@ -1,0 +1,214 @@
+package io.github.ignaciopmon.meaculpa.ime
+
+import android.content.Context
+import android.os.SystemClock
+import io.github.ignaciopmon.meaculpa.R
+import io.github.ignaciopmon.meaculpa.core.Blame
+import io.github.ignaciopmon.meaculpa.core.Decoder
+import io.github.ignaciopmon.meaculpa.core.FieldTraits
+import io.github.ignaciopmon.meaculpa.core.Geometry
+import io.github.ignaciopmon.meaculpa.core.InputListener
+import io.github.ignaciopmon.meaculpa.core.InputLogic
+import io.github.ignaciopmon.meaculpa.core.Key
+import io.github.ignaciopmon.meaculpa.core.KeyKind
+import io.github.ignaciopmon.meaculpa.core.KeyLayout
+import io.github.ignaciopmon.meaculpa.core.Layouts
+import io.github.ignaciopmon.meaculpa.core.Page
+import io.github.ignaciopmon.meaculpa.core.Suggestions
+import io.github.ignaciopmon.meaculpa.core.Tap
+import io.github.ignaciopmon.meaculpa.core.TextTarget
+import io.github.ignaciopmon.meaculpa.core.TypingMemory
+
+/** Une el dibujo, la escritura y lo aprendido. No sabe nada de servicios de Android. */
+class KeyboardController(
+    private val context: Context,
+    private val brain: Brain,
+    private val target: TextTarget,
+    private val host: Host,
+) : KeyboardView.Listener, InputListener {
+    interface Host {
+        fun openSettings()
+        fun openEmoji()
+        fun switchKeyboard()
+        fun moveCursor(by: Int)
+    }
+
+    private val settings = brain.settings
+    private var profile = brain.portrait
+    private var letters: KeyLayout = Layouts.of(Page.LETTERS, settings.numberRow)
+    private var layouts = mapOf(Page.LETTERS to letters)
+    private var page = Page.LETTERS
+    private var geometry = Geometry(letters)
+    private var lettersGeometry = geometry
+    private var decoder: Decoder? = null
+    private var memory = newMemory()
+    private var logic = InputLogic(target, memory, this) { decoder }
+    private var symbolTyped = false
+    private var knownTaps = 0
+    private var knownBlames = 0
+    private var apology = 0
+    private val onBrainChange = { rebuildDecoder() }
+
+    var view: KeyboardView? = null
+        set(value) {
+            field = value
+            value?.listener = this
+        }
+
+    init { brain.observe(onBrainChange) }
+
+    fun dispose() = brain.ignore(onBrainChange)
+
+    private fun newMemory() = TypingMemory({ letters }, profile.model, profile.stats)
+
+    fun start(traits: FieldTraits, cursor: Int, landscape: Boolean, firstPage: Page, action: EnterAction) {
+        profile = brain.profile(landscape)
+        letters = Layouts.of(Page.LETTERS, settings.numberRow)
+        layouts = Page.entries.associateWith { if (it == Page.LETTERS) letters else Layouts.of(it, settings.numberRow) }
+        memory = newMemory()
+        logic = InputLogic(target, memory, this) { decoder }
+        knownTaps = profile.stats.taps
+        knownBlames = profile.stats.blames
+        page = firstPage
+        view?.apply {
+            enterAction = action
+            vibrate = settings.vibrate
+            footprints = settings.footprints
+            heightPercent = settings.height
+            spaceLabel = languageLabel()
+        }
+        lettersGeometry = geometryOf(letters)
+        rebuildDecoder()
+        show(animate = false)
+        logic.start(
+            FieldTraits(
+                suggest = traits.suggest && settings.suggest,
+                correct = traits.correct && settings.correct && settings.suggest,
+                learn = traits.learn,
+                spaceAfterPunctuation = traits.spaceAfterPunctuation,
+            ),
+            cursor,
+        )
+        updateShift(keepLock = false)
+    }
+
+    fun finish() {
+        logic.finish()
+        brain.saveNow()
+    }
+
+    fun cursorMoved(position: Int, selection: Boolean) {
+        logic.cursorMoved(position, selection)
+        updateShift()
+    }
+
+    private fun languageLabel(): String {
+        val names = context.resources.getStringArray(R.array.language_names)
+        val chosen = Settings.LANGUAGES.withIndex().filter { it.value in settings.languages }
+        return if (chosen.size == 1) names[chosen[0].index] else chosen.joinToString(" · ") { it.value.uppercase() }
+    }
+
+    private fun geometryOf(layout: KeyLayout) = if (settings.adapt) profile.geometry(layout) else Geometry(layout)
+
+    private fun show(animate: Boolean) {
+        geometry = if (page == Page.LETTERS) lettersGeometry else geometryOf(layouts.getValue(page))
+        view?.setGeometry(geometry, animate)
+    }
+
+    private fun rebuildDecoder() {
+        // El decodificador usa siempre tu puntería real, aunque las teclas no se muevan.
+        decoder = brain.sources.takeIf { it.isNotEmpty() }?.let { Decoder(profile.geometry(letters), it) }
+    }
+
+    private fun turn(to: Page) {
+        page = to
+        symbolTyped = false
+        show(animate = false)
+    }
+
+    fun showLetters() = turn(Page.LETTERS)
+
+    private fun updateShift(keepLock: Boolean = true) {
+        val view = view ?: return
+        if (keepLock && view.shift == Shift.LOCK || view.shiftHeld) return
+        view.shift = if (target.wantsCapital()) Shift.ON else Shift.OFF
+    }
+
+    // --- Pulsaciones --------------------------------------------------------------------------
+
+    override fun onChar(key: Key, text: String, x: Float, y: Float, direct: Boolean) {
+        val tap = if (page == Page.LETTERS && !direct) Tap(x, y, key.id) else null
+        logic.type(text, tap, SystemClock.uptimeMillis())
+        if (page != Page.LETTERS) {
+            // Tras un símbolo y un espacio, lo normal es seguir con letras.
+            if (key.kind == KeyKind.SPACE && symbolTyped) turn(Page.LETTERS) else if (key.kind == KeyKind.CHAR) symbolTyped = true
+        }
+        updateShift()
+    }
+
+    fun typeEmoji(emoji: String) = logic.type(emoji, null, SystemClock.uptimeMillis())
+
+    override fun onBackspace(repeating: Boolean) {
+        logic.backspace(repeating)
+        updateShift()
+    }
+
+    override fun onDeleteWord() {
+        logic.deleteWord()
+        updateShift()
+    }
+
+    override fun onShift(shift: Shift) = Unit
+
+    override fun onKey(key: Key) {
+        when (key.kind) {
+            KeyKind.ENTER -> {
+                logic.enter()
+                updateShift()
+            }
+            KeyKind.EMOJI -> host.openEmoji()
+            KeyKind.PAGE -> turn(
+                when {
+                    key.id == "page" && page == Page.LETTERS -> Page.SYMBOLS
+                    key.id == "page" -> Page.LETTERS
+                    page == Page.SYMBOLS -> Page.SYMBOLS_MORE
+                    else -> Page.SYMBOLS
+                },
+            )
+            else -> Unit
+        }
+    }
+
+    override fun onPick(word: String) {
+        logic.pick(word)
+        updateShift()
+    }
+
+    override fun onSettings() = host.openSettings()
+    override fun onSwitchKeyboard() = host.switchKeyboard()
+    override fun onMoveCursor(by: Int) = host.moveCursor(by)
+
+    // --- Aprendizaje ------------------------------------------------------------------------------
+
+    override fun onSuggestions(suggestions: Suggestions) { view?.suggestions = suggestions }
+
+    override fun onLearned(blames: List<Blame>) {
+        val stats = profile.stats
+        if (stats.taps == knownTaps && stats.blames == knownBlames) return
+        knownTaps = stats.taps
+        knownBlames = stats.blames
+        lettersGeometry = geometryOf(letters)
+        if (page == Page.LETTERS) show(animate = true)
+        if (blames.isNotEmpty() && settings.confess) view?.confess(blames, apologyFor(blames.last()))
+        brain.learned(profile)
+    }
+
+    private fun apologyFor(blame: Blame): String {
+        val lines = context.resources.getStringArray(R.array.apologies)
+        return lines[apology++ % lines.size].format(name(blame.typed), name(blame.meant))
+    }
+
+    private fun name(c: Char) = if (c == ' ') context.getString(R.string.space_name) else "«${c.lowercaseChar()}»"
+
+    override fun onWordKept(word: String) = brain.keepWord(word)
+}

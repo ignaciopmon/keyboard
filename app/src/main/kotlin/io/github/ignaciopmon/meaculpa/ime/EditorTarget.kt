@@ -1,0 +1,164 @@
+package io.github.ignaciopmon.meaculpa.ime
+
+import android.text.InputType
+import android.view.KeyEvent
+import android.view.inputmethod.EditorInfo
+import android.view.inputmethod.InputConnection
+import io.github.ignaciopmon.meaculpa.core.TextTarget
+
+/**
+ * El campo de la app a través de su InputConnection.
+ *
+ * Android avisa de cada movimiento del cursor, también de los que provocamos nosotros y con
+ * retraso. Para distinguir los ajenos se apunta dónde debería quedar el cursor tras cada cambio.
+ */
+class EditorTarget(
+    private val connection: () -> InputConnection?,
+    private val sendKey: (Int) -> Unit,
+) : TextTarget {
+    private var info: EditorInfo? = null
+    private var cursor = -1
+    private var selectionEnd = -1
+    private var composeStart = -1
+    private val expected = ArrayDeque<Int>()
+
+    val position get() = cursor
+
+    fun attach(info: EditorInfo) {
+        this.info = info
+        cursor = info.initialSelStart
+        selectionEnd = info.initialSelEnd
+        composeStart = -1
+        expected.clear()
+    }
+
+    /** Devuelve true si el cursor lo ha movido otro. */
+    fun observe(start: Int, end: Int): Boolean {
+        if (start == end) {
+            val i = expected.indexOf(start)
+            if (i >= 0) {
+                repeat(i + 1) { expected.removeFirst() }
+                return false
+            }
+            if (start == cursor && selectionEnd == cursor) return false
+        } else if (start == cursor && end == selectionEnd) {
+            return false
+        }
+        expected.clear()
+        cursor = start
+        selectionEnd = end
+        composeStart = -1
+        return true
+    }
+
+    private fun moved(to: Int) {
+        cursor = if (to < 0) -1 else to
+        selectionEnd = cursor
+        if (cursor < 0) return
+        if (expected.lastOrNull() != cursor) expected += cursor
+        if (expected.size > 24) expected.removeFirst()
+    }
+
+    private val start get() = if (composeStart >= 0) composeStart else cursor
+
+    override fun commit(text: String) {
+        val from = start
+        connection()?.commitText(text, 1)
+        composeStart = -1
+        moved(if (from < 0) -1 else from + text.length)
+    }
+
+    override fun compose(text: String) {
+        val from = start
+        connection()?.setComposingText(text, 1)
+        composeStart = from
+        moved(if (from < 0) -1 else from + text.length)
+    }
+
+    override fun finishComposing() {
+        connection()?.finishComposingText()
+        composeStart = -1
+    }
+
+    override fun recompose(length: Int): Boolean {
+        if (cursor < length) return false
+        val done = connection()?.setComposingRegion(cursor - length, cursor) ?: false
+        if (done) composeStart = cursor - length
+        return done
+    }
+
+    override fun deleteBefore(length: Int) {
+        connection()?.deleteSurroundingText(length, 0)
+        moved(if (cursor < 0) -1 else maxOf(0, cursor - length))
+    }
+
+    override fun textBefore(length: Int): String = connection()?.getTextBeforeCursor(length, 0)?.toString().orEmpty()
+    override fun textAfter(length: Int): String = connection()?.getTextAfterCursor(length, 0)?.toString().orEmpty()
+    override fun hasSelection() = cursor != selectionEnd
+
+    override fun wantsCapital(): Boolean {
+        val type = info?.inputType ?: return false
+        if (type and InputType.TYPE_MASK_CLASS != InputType.TYPE_CLASS_TEXT) return false
+        return (connection()?.getCursorCapsMode(type) ?: 0) != 0
+    }
+
+    override fun enter(): Boolean {
+        val action = action(info)
+        if (action == EnterAction.NEW_LINE) {
+            if (info?.inputType == InputType.TYPE_NULL) sendKey(KeyEvent.KEYCODE_ENTER) else commit("\n")
+            return true
+        }
+        val id = info?.takeIf { it.actionLabel != null }?.actionId
+            ?: ((info?.imeOptions ?: 0) and EditorInfo.IME_MASK_ACTION)
+        connection()?.performEditorAction(id)
+        return false
+    }
+
+    override fun sendBackspace() = sendKey(KeyEvent.KEYCODE_DEL)
+
+    override fun batch(block: () -> Unit) {
+        val ic = connection()
+        ic?.beginBatchEdit()
+        try { block() } finally { ic?.endBatchEdit() }
+    }
+
+    fun moveCursor(by: Int): Boolean {
+        if (cursor < 0) return false
+        val room = if (by < 0) textBefore(-by).length else textAfter(by).length
+        if (room == 0) return false
+        val to = cursor + if (by < 0) -room else room
+        connection()?.setSelection(to, to)
+        moved(to)
+        composeStart = -1
+        return true
+    }
+
+    companion object {
+        fun action(info: EditorInfo?): EnterAction {
+            val options = info?.imeOptions ?: return EnterAction.NEW_LINE
+            if (options and EditorInfo.IME_FLAG_NO_ENTER_ACTION != 0) return EnterAction.NEW_LINE
+            return when (options and EditorInfo.IME_MASK_ACTION) {
+                EditorInfo.IME_ACTION_GO -> EnterAction.GO
+                EditorInfo.IME_ACTION_NEXT -> EnterAction.NEXT
+                EditorInfo.IME_ACTION_SEARCH -> EnterAction.SEARCH
+                EditorInfo.IME_ACTION_SEND -> EnterAction.SEND
+                EditorInfo.IME_ACTION_DONE -> EnterAction.DONE
+                else -> if (info.actionLabel != null) EnterAction.GO else EnterAction.NEW_LINE
+            }
+        }
+
+        fun isPassword(info: EditorInfo): Boolean {
+            val variation = info.inputType and InputType.TYPE_MASK_VARIATION
+            return when (info.inputType and InputType.TYPE_MASK_CLASS) {
+                InputType.TYPE_CLASS_TEXT -> variation == InputType.TYPE_TEXT_VARIATION_PASSWORD ||
+                    variation == InputType.TYPE_TEXT_VARIATION_VISIBLE_PASSWORD ||
+                    variation == InputType.TYPE_TEXT_VARIATION_WEB_PASSWORD
+                InputType.TYPE_CLASS_NUMBER -> variation == InputType.TYPE_NUMBER_VARIATION_PASSWORD
+                else -> false
+            }
+        }
+
+        fun isIncognito(info: EditorInfo) =
+            info.imeOptions and EditorInfo.IME_FLAG_NO_PERSONALIZED_LEARNING != 0
+    }
+}

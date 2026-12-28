@@ -1,0 +1,109 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <string name="app_name">Mea Culpa</string>
+    <string name="tagline">El teclado que se echa la culpa de tus erratas.</string>
+    <string name="emoji_panel">Emojis</string>
+    <string name="space_name">el espacio</string>
+
+    <string-array name="language_names">
+        <item>Español</item>
+        <item>English</item>
+        <item>Português</item>
+    </string-array>
+
+    <!-- %1$s: la letra que leyó el teclado; %2$s: la que querías. -->
+    <string-array name="apologies">
+        <item>Culpa mía: ahí querías %2$s, no %1$s.</item>
+        <item>Fallo mío, no tuyo. Recoloco %2$s.</item>
+        <item>Mea culpa. Leí %1$s y era %2$s.</item>
+        <item>Tu dedo iba bien: %2$s estaba mal puesta.</item>
+        <item>Perdona, tomo nota de %2$s.</item>
+    </string-array>
+
+    <string name="setup_title">Dos pasos y a escribir</string>
+    <string name="setup_enable">Activar Mea Culpa</string>
+    <string name="setup_enable_text">Android avisará de que un teclado puede ver lo que escribes. Este no tiene permiso de Internet: nada sale del móvil.</string>
+    <string name="setup_choose">Usarlo como teclado</string>
+    <string name="setup_choose_text">Elige «Mea Culpa» en la lista.</string>
+    <string name="setup_done">Hecho</string>
+
+    <string name="map_title">Tus teclas</string>
+    <string name="map_empty">Aún son las de fábrica. Entrena un minuto o escribe con normalidad y verás cómo cambian.</string>
+    <string name="map_hint">Cada mancha es donde cae tu dedo. Toca una tecla para ver el detalle.</string>
+    <string name="map_then">Al principio</string>
+    <string name="map_now">Ahora</string>
+    <string name="map_key">%1$s  aterrizas %2$s</string>
+    <string name="map_key_unknown">%1$s  todavía sin toques propios; se guía por sus vecinas.</string>
+    <string name="map_centered">casi en el centro</string>
+    <string name="map_left">%1$s mm a la izquierda</string>
+    <string name="map_right">%1$s mm a la derecha</string>
+    <string name="map_up">%1$s mm arriba</string>
+    <string name="map_down">%1$s mm abajo</string>
+    <string name="map_and">%1$s y %2$s</string>
+
+    <string name="train">Entrenar en un minuto</string>
+    <string name="train_again">Volver a entrenar</string>
+    <string name="try_hint">Prueba a escribir aquí</string>
+
+    <string name="stats_taps">toques aprendidos</string>
+    <string name="stats_blames">erratas que asumo</string>
+    <string name="stats_rescued">toques que unas teclas rígidas habrían fallado</string>
+    <string name="confusions">Lo que más confundo: %1$s</string>
+    <string name="confusion">%1$s por %2$s</string>
+
+    <string name="section_typing">Escritura</string>
+    <string name="opt_adapt">Moldear las teclas</string>
+    <string name="opt_adapt_text">Si lo quitas, sigue aprendiendo pero las teclas vuelven a ser rectas.</string>
+    <string name="opt_correct">Corregir al pulsar espacio</string>
+    <string name="opt_correct_text">Borra justo después para recuperar lo que habías escrito.</string>
+    <string name="opt_suggest">Mostrar sugerencias</string>
+    <string name="opt_confess">Pedir perdón</string>
+    <string name="opt_confess_text">Avisa cuando aprende de una errata.</string>
+    <string name="section_languages">Idiomas</string>
+    <string name="section_look">Aspecto</string>
+    <string name="opt_theme">Tema</string>
+    <string-array name="themes">
+        <item>Sistema</item>
+        <item>Claro</item>
+        <item>Oscuro</item>
+        <item>Negro</item>
+    </string-array>
+    <string name="opt_wallpaper">Colores de mi fondo de pantalla</string>
+    <string name="opt_height">Altura</string>
+    <string name="percent">%1$d %%</string>
+    <string name="opt_number_row">Fila de números</string>
+    <string name="opt_footprints">Mostrar dónde toco</string>
+    <string name="opt_vibrate">Vibrar al pulsar</string>
+
+    <string name="section_privacy">Lo que guarda</string>
+    <string name="privacy_text">De tus toques solo guarda medias y recuentos por tecla, nunca el texto. También apunta las palabras que repites y no están en el diccionario (%1$d ahora). No aprende en contraseñas ni en modo incógnito.</string>
+    <string name="forget_touch">Olvidar mis pulgares</string>
+    <string name="forget_words">Olvidar mis palabras</string>
+    <string name="forget_touch_ask">Las teclas volverán a su forma de fábrica y se perderá lo aprendido.</string>
+    <string name="forget_words_ask">Se borrarán las palabras que has enseñado al teclado.</string>
+    <string name="forget">Olvidar</string>
+    <string name="cancel">Cancelar</string>
+
+    <string name="training_intro">Escribe a tu ritmo, como siempre. No corrijas: aquí si fallas es culpa mía.</string>
+    <string name="training_progress">Frase %1$d de %2$d</string>
+    <string name="training_far">Demasiado lejos de %1$s. Prueba otra vez.</string>
+    <string name="training_perfect">Ni un fallo.</string>
+    <plurals name="training_missed">
+        <item quantity="one">1 toque se me habría escapado. Ya lo tengo en cuenta.</item>
+        <item quantity="other">%1$d toques se me habrían escapado. Ya los tengo en cuenta.</item>
+    </plurals>
+    <string name="training_done">Ya te conozco un poco</string>
+    <string name="training_result">En estos %1$d toques, unas teclas de fábrica habrían fallado %2$d. Con las tuyas, %3$d.</string>
+    <string name="training_finish">Terminar</string>
+    <string name="training_more">Otra ronda</string>
+    <string-array name="training_phrases">
+        <item>Quiero que mis mensajes salgan bien a la primera</item>
+        <item>El pingüino Wenceslao hizo kilómetros bajo la lluvia</item>
+        <item>La cigüeña tocaba el saxofón detrás del palenque de paja</item>
+        <item>Mañana vamos juntos a cenar y te cuento lo de Xavi</item>
+        <item>Jovencillo emponzoñado de whisky qué figurota exhibe</item>
+        <item>No hace falta que grites que te oigo perfectamente</item>
+        <item>Pablo guardó en su kiosco cien pequeñas flores azules</item>
+        <item>Hoy ha llovido tanto que el jardín parece una piscina</item>
+    </string-array>
+</resources>
