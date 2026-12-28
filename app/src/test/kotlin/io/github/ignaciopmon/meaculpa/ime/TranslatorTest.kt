@@ -119,6 +119,16 @@ class TranslatorTest {
         // Y sigue ahí: no era una pasajera que ML Kit retira enseguida.
         Thread.sleep(300)
         assertEquals(ANY_NETWORK, asked().single().allowedNetworkTypes)
+
+        // Otra vez lo mismo. La biblioteca recuerda por qué servidor iba, y ya ha pasado por los dos.
+        val before = asked().single()
+        before.status = DownloadManager.STATUS_PAUSED
+        ReflectionHelpers.setStaticField(MlKitContext::class.java, "zzb", null)
+        var trouble: Trouble? = null
+        MlKitTranslator(app).download(setOf("fr"), onlyWifi = false) { trouble = it }
+        wait { trouble != null || asked().singleOrNull().let { it != null && it !== before } }
+        assertEquals("se vuelve a bajar", null, trouble)
+        assertEquals(1, asked().size)
     }
 
     private fun wait(done: () -> Boolean) {
