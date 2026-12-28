@@ -1,5 +1,6 @@
 package io.github.ignaciopmon.meaculpa.ime
 
+import android.animation.ValueAnimator
 import android.annotation.SuppressLint
 import android.content.Context
 import android.graphics.Canvas
@@ -7,6 +8,7 @@ import android.graphics.Paint
 import android.graphics.Rect
 import android.graphics.RectF
 import android.graphics.drawable.GradientDrawable
+import android.view.MotionEvent
 import android.view.View
 import android.view.ViewGroup
 import android.widget.Button
@@ -56,7 +58,7 @@ class KeyboardDeck(context: Context, private val palette: Palette) : ViewGroup(c
             if (field === value) return
             field?.let(::removeView)
             field = value
-            value?.let { addView(it) }
+            value?.let { addView(it); enter(it, 0f) }
         }
 
     var panel: Panel? = null
@@ -66,9 +68,32 @@ class KeyboardDeck(context: Context, private val palette: Palette) : ViewGroup(c
             field = value
             value?.let { addView(it.view); it.onOpen() }
             keys.visibility = if (value == null) View.VISIBLE else View.INVISIBLE
-            strip.visibility = if (value?.coversStrip == true) View.INVISIBLE else View.VISIBLE
+            val covered = value?.coversStrip == true
+            if (strip.visibility != View.VISIBLE && !covered) enter(strip, 0f)
+            strip.visibility = if (covered) View.INVISIBLE else View.VISIBLE
             strip.closing = value != null
+            if (value == null) enter(keys, 0f) else enter(value.view, RISE)
         }
+
+    /** Lo que se abre entra fundiéndose y subiendo [rise] dp; lo que había se quita al momento, para no quedarse con los toques. */
+    private fun enter(view: View, rise: Float) {
+        view.animate().cancel()
+        view.hasten()
+        val moves = isAttachedToWindow && isLaidOut && ValueAnimator.areAnimatorsEnabled()
+        view.alpha = if (moves) GLIMPSE else 1f
+        view.translationY = if (moves) rise * density else 0f
+        // Empieza una vez pintado: el primer fotograma de un panel es el más largo, y se la comería entera.
+        if (moves) view.post { view.animate().alpha(1f).translationY(0f).setDuration(ENTER_MS).setInterpolator(EASE) }
+    }
+
+    /** Cuándo se ha tocado por última vez algo del teclado. */
+    var touchedAt = 0L
+        private set
+
+    override fun dispatchTouchEvent(event: MotionEvent): Boolean {
+        touchedAt = event.eventTime
+        return super.dispatchTouchEvent(event)
+    }
 
     /** Píxeles de más por abajo; ver `MeaCulpaService.nudge`. */
     var slack = 0
@@ -115,6 +140,18 @@ class KeyboardDeck(context: Context, private val palette: Palette) : ViewGroup(c
 
     val grip = Grip(context, palette) { listener?.onDock() }
 
+    /** El aire de debajo se toca como la última fila: el dedo que va a la barra cae a menudo justo por debajo. */
+    @SuppressLint("ClickableViewAccessibility")
+    private val hem = object : View(context) {
+        override fun onTouchEvent(event: MotionEvent): Boolean {
+            if (event.actionMasked == MotionEvent.ACTION_DOWN && keys.visibility != VISIBLE) return false
+            event.offsetLocation(0f, keys.height.toFloat())
+            keys.dispatchTouchEvent(event)
+            event.offsetLocation(0f, -keys.height.toFloat())
+            return true
+        }
+    }
+
     private val density = resources.displayMetrics.density
     private val painter = KeyboardPainter(context, palette)
     private val full = side(R.drawable.ic_full_size, R.string.deck_full) { listener?.onHand(Hand.BOTH) }
@@ -134,16 +171,19 @@ class KeyboardDeck(context: Context, private val palette: Palette) : ViewGroup(c
 
     init {
         setBackgroundColor(palette.background)
+        hasten()
         // Los globos de la primera fila se dibujan sobre la tira.
         clipChildren = false
         addView(strip)
         addView(keys)
+        addView(hem)
         sides.forEach(::addView)
     }
 
     private fun exactly(size: Int) = MeasureSpec.makeMeasureSpec(size, MeasureSpec.EXACTLY)
     private val free = MeasureSpec.makeMeasureSpec(0, MeasureSpec.UNSPECIFIED)
-    private val pad get() = (2 * density).toInt()
+    /** Aire bajo la última fila; con el móvil apaisado no sobra sitio para él. */
+    private val pad get() = ((if (resources.configuration.run { screenWidthDp > screenHeightDp }) 2 else 15) * density).toInt()
 
     /** Lo más que puede medir, para que con todo al máximo y en apaisado aún se vea algo de la app. */
     private val tallest get() = (resources.configuration.screenHeightDp * density * 0.86f).toInt()
@@ -186,6 +226,7 @@ class KeyboardDeck(context: Context, private val palette: Palette) : ViewGroup(c
         val bottom = top + keys.measuredHeight
         strip.layout(x, y, end, top)
         keys.layout(x, top, end, bottom)
+        hem.layout(x, bottom, end, if (floating) bottom else bottom + pad)
         panel?.let { it.view.layout(x, if (it.coversStrip) y else top, end, bottom) }
         if (floating) grip.layout(0, bottom, r - l, bottom + grip.measuredHeight)
         body.set(x, 0, end, bottom)
@@ -218,6 +259,7 @@ class KeyboardDeck(context: Context, private val palette: Palette) : ViewGroup(c
     companion object {
         const val RADIUS = 20f
         const val ELEVATION = 8f
+        private const val RISE = 12f
     }
 }
 

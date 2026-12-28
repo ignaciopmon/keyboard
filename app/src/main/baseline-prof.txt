@@ -1,0 +1,8 @@
+# Lo que Android compila ya al instalar o actualizar, en vez de interpretarlo hasta la primera noche
+# que el móvil pase cargando. El teclado entero: es pequeño, y cualquier parte puede tocar escribiendo.
+# Fuera queda la biblioteca de traducción, que solo se carga al traducir.
+HSPLio/github/ignaciopmon/meaculpa/**->**(**)**
+Lio/github/ignaciopmon/meaculpa/**;
+# De Kotlin, lo que R8 no haya metido ya dentro de lo nuestro.
+HSPLkotlin/**->**(**)**
+Lkotlin/**;

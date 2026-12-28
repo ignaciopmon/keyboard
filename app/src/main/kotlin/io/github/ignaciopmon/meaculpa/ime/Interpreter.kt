@@ -95,11 +95,12 @@ class Interpreter(
     /** La frase ya se ve entera en la app. */
     private val settled get() = !stale && field.text == shownFor
 
-    private fun enter(): Boolean {
+    private fun enter(held: Boolean): Boolean {
         val text = field.text
         when {
-            // Sin nada que traducir, Intro es el de la app: enviar, buscar…
-            text.isBlank() -> if (outbox.isEmpty()) app.enter()
+            // Sin nada que traducir, Intro es el de la app: enviar, buscar… Con frases a medio traducir, no: se
+            // enviaría sin ellas.
+            text.isBlank() -> if (outbox.isEmpty()) { if (held) app.holdEnter() else app.enter() }
             // Intro no baja nada: para eso está el botón.
             state != State.Ready -> if (state.let { it is State.Failed && it.models == null }) retry()
             else -> {
@@ -246,7 +247,7 @@ class Interpreter(
     fun reattach() {
         if (shown.isEmpty()) return
         // Si no se puede volver a marcar como provisional, lo siguiente saldría detrás, repetido.
-        if (app.textBefore(shown.length) != shown || !app.recompose(shown.length)) forget()
+        if (app.reread(shown.length) != shown || !app.recompose(shown.length)) forget()
     }
 
     // --- Idiomas --------------------------------------------------------------------------------------
@@ -391,7 +392,7 @@ class Interpreter(
         if (done.size < phrases.size) return translate(phrases[done.size]) { replaceLater(written, phrases, done + it, here) }
         translator.rest()
         // Sin ninguna traducción vuelve lo tecleado: lo que se ve puede ser solo el adelanto de un trozo.
-        if (place() != here || app.textBefore(written.length) != written || !app.recompose(written.length)) return
+        if (place() != here || app.reread(written.length) != written || !app.recompose(written.length)) return
         app.commit(written.takeWhile { it == ' ' } + phrases.mapIndexed { i, raw -> done[i] ?: raw.trim() }.joinToString(" "))
         onLate()
     }

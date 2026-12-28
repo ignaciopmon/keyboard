@@ -3,6 +3,7 @@ package io.github.ignaciopmon.meaculpa.ime
 import android.app.Activity
 import android.graphics.Bitmap
 import android.graphics.Canvas
+import android.graphics.Color
 import android.os.Looper
 import android.os.SystemClock
 import android.view.MotionEvent
@@ -99,6 +100,9 @@ class KeyboardUiTest : KeyboardController.Host {
 
     private fun picture(name: String, of: View = deck): Bitmap {
         val bitmap = Bitmap.createBitmap(of.width, of.height, Bitmap.Config.ARGB_8888)
+        // La primera vez que se dibuja una vista recién encendida, sus esquinas salen un nivel distintas.
+        of.draw(Canvas(bitmap))
+        bitmap.eraseColor(0)
         of.draw(Canvas(bitmap))
         File("build/pictures").mkdirs()
         File("build/pictures/$name.png").outputStream().use { bitmap.compress(Bitmap.CompressFormat.PNG, 100, it) }
@@ -112,6 +116,87 @@ class KeyboardUiTest : KeyboardController.Host {
         picture("sugerencias")
         type("o ")
         assertEquals("mañana voy a tu casa murciélago ", field.text)
+    }
+
+    // --- Intro ---------------------------------------------------------------------------------------
+
+    private fun chat(page: Page = Page.LETTERS, action: EnterAction = EnterAction.SEND, held: EnterAction? = EnterAction.NEW_LINE) {
+        field.multiline = action == EnterAction.NEW_LINE
+        controller.start(FieldTraits(), field.cursor, false, page, action, held)
+        pass(50)
+    }
+
+    @Test fun `intro mantenida enseña lo que hara y se puede cancelar`() {
+        chat()
+        type("hola"); pass(250)
+        val calm = picture("intro_enviar")
+        event(MotionEvent.ACTION_DOWN, 0 to at("enter")); pass(20)
+        val pressed = picture("intro_mantenida")
+        pass(300)
+        assertTrue("un toque lento sigue siendo un toque", pressed.sameAs(picture("intro_mantenida")))
+        pass(200)
+        val open = picture("intro_mantenida")
+        assertFalse("se ve el globo", pressed.sameAs(open))
+        event(MotionEvent.ACTION_MOVE, 0 to at("enter", dy = -0.8f)); pass(20)
+        assertTrue("en el globo también vale", open.sameAs(picture("intro_mantenida")))
+        event(MotionEvent.ACTION_MOVE, 0 to at("enter", dx = -2f)); pass(20)
+        assertFalse("se nota que ya no hará nada", open.sameAs(picture("intro_apartada")))
+        event(MotionEvent.ACTION_UP, 0 to at("enter", dx = -2f)); pass(250)
+        assertEquals(listOf(0, 0), listOf(field.actions, field.holds))
+        assertTrue("no queda nada pintado", calm.sameAs(picture("intro_enviar")))
+        press(at("enter"), hold = 600)
+        assertEquals(listOf(0, 1), listOf(field.actions, field.holds))
+        press(at("enter"))
+        assertEquals(listOf(1, 1), listOf(field.actions, field.holds))
+    }
+
+    @Test fun `sin otra cosa que hacer mantener intro es tocarla`() {
+        chat(action = EnterAction.NEXT, held = null)
+        event(MotionEvent.ACTION_DOWN, 0 to at("enter")); pass(20)
+        val pressed = picture("intro_siguiente")
+        pass(900)
+        assertTrue(pressed.sameAs(picture("intro_siguiente")))
+        event(MotionEvent.ACTION_UP, 0 to at("enter")); pass(50)
+        assertEquals(listOf(1, 0), listOf(field.actions, field.holds))
+    }
+
+    @Test fun `entre el punto o borrar e intro gana el que no envia`() {
+        val left = view.painter.keys.first { it.key.id == "enter" }.key.let { it.left + 0.08f - it.cx }
+        type("hola")
+        press(at("enter", dx = left))
+        assertEquals("donde salta de línea es de Intro", "hola\n", field.text)
+        chat()
+        type("que")
+        press(at("enter", dx = left))
+        assertEquals("hola\nqué.", field.text)
+        press(at("enter", dy = -0.45f))
+        assertEquals("hola\nque", field.text)
+        assertEquals(0, field.actions)
+        press(at("enter", dx = left + 0.12f))
+        assertEquals("un poco más adentro ya es Intro", 1, field.actions)
+    }
+
+    @Test fun `la letra que pisa a intro es del mensaje siguiente`() {
+        chat()
+        type("hola")
+        var sent = ""
+        field.onAction = { sent = field.text }
+        event(MotionEvent.ACTION_DOWN, 0 to at("enter")); pass(20)
+        event(MotionEvent.ACTION_POINTER_DOWN or (1 shl MotionEvent.ACTION_POINTER_INDEX_SHIFT), 0 to at("enter"), 1 to at("q")); pass(20)
+        event(MotionEvent.ACTION_POINTER_UP, 0 to at("enter"), 1 to at("q")); pass(20)
+        event(MotionEvent.ACTION_UP, 1 to at("q")); pass(50)
+        assertEquals("hola", sent)
+        assertEquals(1, field.actions)
+        assertEquals("holaq", field.text)
+    }
+
+    @Test fun `desde los numeros tambien se envia`() {
+        chat(page = Page.NUMBERS)
+        type("12")
+        picture("intro_numeros")
+        press(at("enter"), hold = 600); press(at("enter"))
+        assertEquals("12", field.text)
+        assertEquals(listOf(1, 1), listOf(field.actions, field.holds))
     }
 
     @Test fun `una sugerencia quitada no vuelve hasta que se escribe`() {
@@ -148,7 +233,17 @@ class KeyboardUiTest : KeyboardController.Host {
         }
         type("murcielago")
         pass(600)
-        picture("moldeado")
+        // Los números de las esquinas se ven enteros: la tecla de al lado no los pisa.
+        fun digits(molded: Boolean): Float {
+            brain.settings.molded = molded
+            view.dress(brain.settings)
+            val shot = picture(if (molded) "moldeado" else "sin-moldear")
+            val d = activity.resources.displayMetrics.density
+            val top = view.top + view.painter.keys[0].bounds.top
+            return (0 until shot.width).sumOf { x -> ((top + 3 * d).toInt()..(top + 11 * d).toInt()).count { Color.luminance(shot.getPixel(x, it)) < 0.4f } }.toFloat()
+        }
+        val whole = digits(molded = false)
+        assertEquals(whole, digits(molded = true), whole * 0.06f)
         build(Theme.DARK); type("tambien"); pass(600); picture("moldeado-oscuro")
         assertTrue(brain.portrait.stats.taps > 150)
         assertTrue(brain.portrait.history.isNotEmpty())
@@ -347,16 +442,29 @@ class KeyboardUiTest : KeyboardController.Host {
 
     // --- Lo que se guarda ----------------------------------------------------------------------------
 
-    @Test fun `una palabra desconocida solo se guarda si se repite`() {
+    @Test fun `una palabra desconocida se guarda aparte hasta que se repite`() {
         val file = brain.personalFile
         brain.keepWord("Nekane"); brain.keepWord("iPhono"); brain.keepWord("iPhono")
+        brain.saveNow()
         val deadline = System.currentTimeMillis() + 5_000
         while (!file.exists() && System.currentTimeMillis() < deadline) Thread.sleep(20)
         Thread.sleep(100)
-        val saved = file.readText()
-        assertTrue(saved, "iPhono" in saved)
-        assertTrue(saved, "ekane" !in saved)
-        assertEquals(1, brain.ownWords().size)
+        val saved = org.json.JSONObject(file.readText())
+        assertEquals("$saved", listOf("iPhono"), saved.getJSONObject("words").keys().asSequence().toList())
+        assertEquals("$saved", listOf("nekane"), saved.getJSONObject("waiting").keys().asSequence().toList())
+        assertEquals(listOf("iPhono"), brain.ownWords())
+    }
+
+    @Test fun `en incognito no se apunta ni la primera vez`() {
+        brain.settings.incognito = true
+        start()
+        type("wixkuy ")
+        assertEquals(0, brain.waiting())
+        assertTrue(brain.habits.words.isEmpty() && brain.habits.cases.isEmpty())
+        brain.settings.incognito = false
+        start()
+        type("wixkuy ")
+        assertEquals(field.text, 1, brain.waiting())
     }
 
     // --- Aspecto ------------------------------------------------------------------------------------

@@ -1,14 +1,17 @@
 package io.github.ignaciopmon.meaculpa.ime
 
+import android.animation.ValueAnimator
 import android.annotation.SuppressLint
 import android.content.Context
 import android.graphics.Canvas
 import android.graphics.RectF
 import android.os.SystemClock
+import android.os.Trace
 import android.view.HapticFeedbackConstants
 import android.view.MotionEvent
 import android.view.View
 import android.view.ViewConfiguration
+import android.view.animation.AnimationUtils
 import io.github.ignaciopmon.meaculpa.R
 import io.github.ignaciopmon.meaculpa.core.Suggestions
 import kotlin.math.max
@@ -39,20 +42,31 @@ class StripView(context: Context, palette: Palette) : View(context) {
     private val density = resources.displayMetrics.density
 
     var suggestions = Suggestions.NONE
-        set(value) { field = value; invalidate() }
+        set(value) {
+            field = value
+            val before = slots
+            slots = lay(value)
+            // Con cada letra llegan otras, y muchas veces son las mismas.
+            if (slots != before || corrected != (value.correction != null) || content != contentNow()) refresh()
+            corrected = value.correction != null
+        }
+    /** Las tres palabras de la tira, de izquierda a derecha. */
+    private var slots: List<String?> = NOTHING
+    /** La del centro es una corrección. */
+    private var corrected = false
     var shortcuts: List<Shortcut> = emptyList()
-        set(value) { field = value; invalidate() }
+        set(value) { if (field != value) { field = value; refresh() } }
     /** Fichas que sustituyen a los accesos hasta que se escriba algo. */
     var chips: List<Chip> = emptyList()
-        set(value) { field = value; invalidate() }
+        set(value) { if (field != value) { field = value; refresh() } }
     /** Hay un panel abierto: el menú se convierte en la equis de cerrar. */
     var closing = false
-        set(value) { field = value; invalidate() }
+        set(value) { if (field != value) { field = value; refresh() } }
     var listening = false
-        set(value) { field = value; invalidate() }
+        set(value) { if (field != value) { field = value; invalidate() } }
     /** Accesos que ahora mismo están puestos (traducir, incógnito…). */
     var active: Set<Shortcut> = emptySet()
-        set(value) { field = value; invalidate() }
+        set(value) { if (field != value) { field = value; invalidate() } }
     var vibrate = true
 
     private var message: String? = null
@@ -61,7 +75,48 @@ class StripView(context: Context, palette: Palette) : View(context) {
     fun say(text: String, millis: Long = 3200) {
         message = text
         messageUntil = SystemClock.uptimeMillis() + millis
+        refresh()
+    }
+
+    private enum class Content { ICONS, MESSAGE, CHIPS, WORDS }
+
+    /** Lo que hay en medio, y desde cuándo: al cambiar por otra cosa entra fundiéndose. Entre palabras no, que parpadearía. */
+    private var content = Content.ICONS
+    private var since = 0L
+
+    private fun contentNow() = when {
+        closing -> Content.ICONS
+        message != null && SystemClock.uptimeMillis() < messageUntil && suggestions.typed.length < 3 -> Content.MESSAGE
+        // Al escribir se quitan, así que si las hay van por delante de las sugerencias.
+        chips.isNotEmpty() -> Content.CHIPS
+        suggestions.typed.isNotEmpty() || suggestions.words.isNotEmpty() -> Content.WORDS
+        else -> Content.ICONS
+    }
+
+    private fun refresh() {
+        turn()
         invalidate()
+    }
+
+    private fun turn() {
+        val now = contentNow()
+        if (now == content) return
+        content = now
+        since = AnimationUtils.currentAnimationTimeMillis() - (FADE_MS * GLIMPSE).toLong()
+    }
+
+    /** Qué palabra va en cada sitio. Las de los lados siguen en el que ya tenían: con el dedo de camino, cambiarlas es escribir otra. */
+    private fun lay(s: Suggestions): List<String?> {
+        if (s.typed.isEmpty() && s.words.isEmpty()) return NOTHING
+        // En el centro, siempre lo que saldrá al pulsar espacio. Si es una corrección, a la
+        // izquierda queda lo tecleado por si se prefiere tal cual.
+        if (s.correction != null) return listOf(s.typed, s.correction, s.words.getOrNull(1))
+        // Si aún no se ha tecleado nada, en el centro la siguiente palabra más probable.
+        val next = s.typed.isEmpty()
+        val a = s.words.getOrNull(if (next) 1 else 0)
+        val b = s.words.getOrNull(if (next) 2 else 1)
+        val swap = a != null && a == slots[2] || b != null && b == slots[0]
+        return listOf(if (swap) b else a, if (next) s.words[0] else s.typed, if (swap) a else b)
     }
 
     /** Lo que hay en cada sitio; se recalcula al dibujar y es lo que se pulsa. */
@@ -71,7 +126,10 @@ class StripView(context: Context, palette: Palette) : View(context) {
     private class Press(val item: Item, val x: Float) { var done = false; var action: Runnable? = null }
     private val presses = HashMap<Int, Press>()
 
-    init { contentDescription = context.getString(R.string.strip) }
+    init {
+        contentDescription = context.getString(R.string.strip)
+        hasten()
+    }
 
     override fun onMeasure(widthSpec: Int, heightSpec: Int) =
         setMeasuredDimension(MeasureSpec.getSize(widthSpec), resolveSize((HEIGHT * density).toInt(), heightSpec))
@@ -79,8 +137,8 @@ class StripView(context: Context, palette: Palette) : View(context) {
     private fun isPressed(left: Float) = presses.values.any { !it.done && it.item.left == left }
 
     override fun onDraw(canvas: Canvas) {
+        Trace.beginSection("MC tira")
         val p = painter.palette
-        val now = SystemClock.uptimeMillis()
         val cy = CENTER * density
         val end = 22.8f * density
         items.clear()
@@ -90,7 +148,7 @@ class StripView(context: Context, palette: Palette) : View(context) {
         items += Item(0f, side, run = { listener?.onMenu() })
         if (closing) painter.dot(canvas, end, cy, 17f * density, p.accent)
         else if (isPressed(0f)) painter.dot(canvas, end, cy, 17f * density, p.keyPressed)
-        painter.icon(canvas, if (closing) R.drawable.ic_close else R.drawable.ic_grid, end, cy, 24f * density, if (closing) p.onAccent else p.text)
+        painter.icon(canvas, if (closing) R.drawable.ic_close else R.drawable.ic_grid, end, cy, 23.6f * density, if (closing) p.onAccent else p.text)
 
         // Micrófono.
         val mic = width - side
@@ -98,11 +156,16 @@ class StripView(context: Context, palette: Palette) : View(context) {
         painter.dot(canvas, width - end, cy, 17f * density, if (listening) p.accent else if (isPressed(mic)) p.keyPressed else p.key)
         painter.icon(canvas, R.drawable.ic_mic, width - end, cy, 22f * density, if (listening) p.onAccent else p.text)
 
-        val text = message?.takeIf { now < messageUntil }
-        if (text == null) message = null
-        when {
-            closing -> icons(canvas, cy, end)
-            text != null && suggestions.typed.length < 3 -> {
+        val now = SystemClock.uptimeMillis()
+        if (now >= messageUntil) message = null
+        turn()
+        val t = if (ValueAnimator.areAnimatorsEnabled()) (AnimationUtils.currentAnimationTimeMillis() - since) / FADE_MS else 1f
+        val fading = t < 1f
+        if (fading) canvas.saveLayerAlpha(side, 0f, mic, height.toFloat(), (255 * max(0f, t)).toInt())
+        when (content) {
+            Content.ICONS -> icons(canvas, cy, end)
+            Content.MESSAGE -> {
+                val text = message!!
                 var size = 15f * density
                 val room = width - 2 * side - 8 * density
                 val w = painter.measure(text, size)
@@ -110,11 +173,14 @@ class StripView(context: Context, palette: Palette) : View(context) {
                 painter.text(canvas, text, width / 2f, cy, size, p.text)
                 postInvalidateDelayed(max(16, messageUntil - now + 16))
             }
-            // Al escribir se quitan, así que si las hay van por delante de las sugerencias.
-            chips.isNotEmpty() -> chips(canvas, cy, side)
-            suggestions.typed.isNotEmpty() || suggestions.words.isNotEmpty() -> words(canvas, side)
-            else -> icons(canvas, cy, end)
+            Content.CHIPS -> chips(canvas, cy, side)
+            Content.WORDS -> words(canvas, side)
         }
+        if (fading) {
+            canvas.restore()
+            postInvalidateOnAnimation()
+        }
+        Trace.endSection()
     }
 
     /** Accesos repartidos a distancias iguales entre el menú y el micrófono. */
@@ -134,32 +200,26 @@ class StripView(context: Context, palette: Palette) : View(context) {
     private fun words(canvas: Canvas, side: Float) {
         val p = painter.palette
         val h = height.toFloat()
-        val s = suggestions
-        val slots = when {
-            // Aún no se ha tecleado nada: la siguiente palabra más probable, en el centro.
-            s.typed.isEmpty() -> listOf(s.words.getOrNull(1), s.words[0], s.words.getOrNull(2))
-            // En el centro, siempre lo que saldrá al pulsar espacio. Si es una corrección, a la
-            // izquierda queda lo tecleado por si se prefiere tal cual.
-            s.correction != null -> listOf(s.typed, s.correction, s.words.getOrNull(1))
-            else -> listOf(s.words.getOrNull(0), s.typed, s.words.getOrNull(1))
-        }
-        val w = (width - 2 * side) / 3f
+        // La del centro, un poco más ancha.
+        val start = side - 3 * density
+        val all = width - side + density - start
         slots.forEachIndexed { i, word ->
-            if (i > 0) painter.line(canvas, side + w * i, h * 0.32f, side + w * i, h * 0.68f, density, alpha(p.muted, 0.35f))
+            val w = all * if (i == 1) 0.36f else 0.32f
+            val left = start + all * (if (i == 0) 0f else if (i == 1) 0.32f else 0.68f)
+            if (i > 0) painter.line(canvas, left, h / 2 - 13 * density, left, h / 2 + 11 * density, density, p.outline)
             if (word == null) return@forEachIndexed
-            val left = side + w * i
             items += Item(left, left + w, word, { listener?.onPick(word) }, { listener?.onHoldWord(word) })
             if (isPressed(left)) {
                 painter.bubble(canvas, RectF(left + 3 * density, 6 * density, left + w - 3 * density, h - 6 * density), 17 * density, p.keyPressed, false)
             }
-            val strong = i == 1 && s.correction != null
+            val strong = i == 1 && corrected
             val face = if (strong) painter.medium else painter.regular
-            var size = 17f * density
-            val shown = if (i == 0 && s.correction != null) "«$word»" else word
+            var size = 18f * density
+            val shown = if (i == 0 && corrected) "«$word»" else word
             val need = painter.measure(shown, size, face)
             val room = w - 12 * density
             if (need > room) size *= max(0.72f, room / need)
-            painter.text(canvas, painter.fit(shown, size, room, face), left + w / 2, CENTER * density, size, if (strong) p.accent else p.text, face)
+            painter.letter(canvas, painter.fit(shown, size, room, face), left + w / 2, (CENTER - 0.6f) * density, size, p.text, face)
         }
     }
 
@@ -198,14 +258,15 @@ class StripView(context: Context, palette: Palette) : View(context) {
                 // La palabra que se ve bajo el dedo, antes de que la letra pendiente cambie la tira.
                 val x = event.getX(index)
                 val item = items.lastOrNull { x >= it.left && x < it.right }
+                if (item != null && vibrate) performHapticFeedback(HapticFeedbackConstants.KEYBOARD_TAP)
                 listener?.onStripTouched()
                 if (item != null) {
                     val press = Press(item, x)
                     presses[id] = press
-                    if (vibrate) performHapticFeedback(HapticFeedbackConstants.KEYBOARD_TAP)
                     if (item.hold != null) {
                         val action = Runnable {
                             press.done = true
+                            invalidate()
                             if (vibrate) performHapticFeedback(HapticFeedbackConstants.LONG_PRESS)
                             item.hold.invoke()
                         }
@@ -220,7 +281,7 @@ class StripView(context: Context, palette: Palette) : View(context) {
             }
             MotionEvent.ACTION_CANCEL -> release()
         }
-        invalidate()
+        if (event.actionMasked != MotionEvent.ACTION_MOVE) invalidate()
         return true
     }
 
@@ -236,7 +297,9 @@ class StripView(context: Context, palette: Palette) : View(context) {
 
     companion object {
         /** Medidas en dp, que también usan los paneles que la tapan. */
-        const val HEIGHT = 47f
-        const val CENTER = 23.3f
+        const val HEIGHT = 50f
+        const val CENTER = 23.7f
+        private const val FADE_MS = 90f
+        private val NOTHING = listOf<String?>(null, null, null)
     }
 }

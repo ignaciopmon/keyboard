@@ -446,7 +446,7 @@ class Glider(
             found.cost[i] = NEVER
             val tree = trees[found.source[i].toInt()]
             val lower = tree.wordAt(found.node[i])
-            val word = tree.style(lower, found.node[i])
+            val word = sources[found.source[i].toInt()].style(lower, found.node[i])
             if (lower in unwanted) rude = rude ?: word
             else if (out.none { it.equals(lower, true) }) out += word
         }

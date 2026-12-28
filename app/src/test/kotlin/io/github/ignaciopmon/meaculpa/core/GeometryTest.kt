@@ -73,6 +73,27 @@ class GeometryTest {
         assertTrue("casi todos los puntos deben caer en una sola tecla dibujada: $checked", checked > 60 * 400 * 0.985)
     }
 
+    /** Dedos que apuntan al centro y se van lo que se van los de verdad ([KeyFit]), y otros que caen bajo. */
+    @Test fun `un toque dudoso no envia`() {
+        for (low in listOf(0f, 0.17f)) {
+            val g = Geometry(LETTERS)
+            fun share(id: String, wary: Boolean): Double {
+                val random = java.util.Random(3)
+                val key = LETTERS.keys.first { it.id == id }
+                return List(20_000) {
+                    val x = (key.cx + random.nextGaussian() * KeyFit.SIGMA_X).toFloat()
+                    val y = (key.cy + low + random.nextGaussian() * KeyFit.SIGMA_Y).toFloat()
+                    if ((if (wary) g.hitTestWary(x, y, null) else g.hitTest(x, y)).kind == KeyKind.ENTER) 1 else 0
+                }.average() * 100
+            }
+            val rows = listOf(".", "backspace", "enter").associateWith { share(it, false) to share(it, true) }
+            println("bajo $low, % que acaban en Intro (antes → ahora): " + rows.entries.joinToString { (id, v) -> "$id %.1f → %.1f".format(v.first, v.second) })
+            assertTrue("$rows", rows.getValue(".").let { it.second < it.first / 2 })
+            assertTrue("$rows", rows.getValue("backspace").let { it.second < it.first / 1.5 })
+            assertTrue("intro se sigue pulsando sin apuntar: $rows", rows.getValue("enter").let { it.second > 94 })
+        }
+    }
+
     private val E = 0.03f
 
     private fun inside(o: Geometry.Outline, x: Float, y: Float): Boolean {

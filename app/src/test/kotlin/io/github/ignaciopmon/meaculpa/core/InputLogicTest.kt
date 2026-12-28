@@ -2,6 +2,7 @@ package io.github.ignaciopmon.meaculpa.core
 
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
+import org.junit.Assert.assertNull
 import org.junit.Assert.assertTrue
 import org.junit.Test
 
@@ -17,8 +18,8 @@ class InputLogicTest {
     }
 
     @Test fun `no toca lo que esta bien`() {
-        val text = "hola que tal estas, yo bien gracias. nos vemos luego en casa "
-        assertEquals(text, Session().type(text).field.text)
+        assertEquals("hola qué tal estás, yo bien gracias. nos vemos luego en casa ",
+            Session().type("hola que tal estas, yo bien gracias. nos vemos luego en casa ").field.text)
         assertEquals("jajaja ok wifi2 xq tkm ", Session().type("jajaja ok wifi2 xq tkm ").field.text)
     }
 
@@ -98,7 +99,7 @@ class InputLogicTest {
 
     @Test fun `respeta el lenguaje de los mensajes`() {
         for (text in listOf(
-            "mandame la ubi" to "mándame la ubi", "holaaa que tal" to "holaaa que tal", "noo sii" to "noo sii", "que chido" to "que chido", "voy a zara" to "voy a zara", "te hago un bizum" to "te hago un bizum", "ehh ayy" to "ehh ayy", "uff que frio" to "uff que frío",
+            "mandame la ubi" to "mándame la ubi", "holaaa que tal" to "holaaa que tal", "noo sii" to "noo sii", "que chido" to "qué chido", "voy a zara" to "voy a zara", "te hago un bizum" to "te hago un bizum", "ehh ayy" to "ehh ayy", "uff que frio" to "uff que frío",
             "nos vemos en zoom" to "nos vemos en zoom", "ponme un cafe" to "ponme un café", "tqm bb xq si" to "tqm bb xq si",
             "llego en 5 min" to "llego en 5 min", "pasame el link" to "pásame el link", "ok vale jajajaja" to "ok vale jajajaja",
         )) assertEquals(text.second + " ", Session().type(text.first + " ").field.text)
@@ -168,6 +169,18 @@ class InputLogicTest {
     }
 
     // --- Fallos encontrados en la revisión ---------------------------------------------------
+
+    @Test fun `al abrir el campo al final de una palabra se ofrece cambiarla`() {
+        val s = Session(text = "Hola que")
+        assertEquals("que", s.suggestions.typed)
+        assertTrue("${s.suggestions.words}", "qué" in s.suggestions.words)
+        assertNull("nadie ha pedido corregirla", s.suggestions.correction)
+        s.type("ria ")
+        assertEquals("Hola queria ".length, s.field.text.length)
+        assertTrue(s.field.text, s.field.text.startsWith("Hola quer"))
+        // Con un espacio detrás, o en mitad de la palabra, no hay ninguna que retomar.
+        assertEquals("", Session(text = "Hola que ").suggestions.typed)
+    }
 
     @Test fun `girar el movil a media palabra no la borra`() {
         val s = Session()
@@ -363,6 +376,28 @@ class InputLogicTest {
         assertEquals(t.field.text.length, t.memory.absoluteCursor)
     }
 
+    @Test fun `una tilde en lo que ya no se recuerda no descoloca los toques`() {
+        val s = Session().type("que ")
+        s.logic.forgetTouches()
+        s.type("haces ")
+        assertEquals("qué haces ", s.field.text)
+        assertEquals(s.field.cursor, s.memory.absoluteCursor)
+    }
+
+    @Test fun `escribir sobre lo seleccionado antes de que la app conteste no empieza frase`() {
+        val s = Session(text = "me voy a casa")
+        s.field.composeStart = -1; s.field.cursor = 9; s.field.selectionEnd = 13
+        var asked = false
+        val slow = object : TextTarget by s.field {
+            override fun ready() = asked
+            override fun textBefore(length: Int): String { asked = true; return s.field.textBefore(length) }
+        }
+        val logic = InputLogic(slow, s.memory, s) { null }
+        logic.start(FieldTraits(), 9)
+        for (c in "tu ") logic.type("$c", null, 0)
+        assertEquals("me voy a tu ", s.field.text); assertEquals(listOf("a tu"), s.done)
+    }
+
     @Test fun `iPhone al empezar la frase`() {
         val s = Session()
         s.type("Iphone nuevo ")
@@ -447,6 +482,54 @@ class InputLogicTest {
     @Test fun `una letra con tilde puesta a mano no se cambia`() {
         assertEquals("ele é bom ", Session(listOf("pt")).type("ele é bom ").field.text)
         assertEquals("vou à praia ", Session(listOf("pt")).type("vou à praia ").field.text)
+    }
+
+    @Test fun `intro corrige la ultima palabra y borrar la recupera`() {
+        val s = Session().type("nos vemos manana")
+        s.logic.enter()
+        assertEquals("nos vemos mañana\n", s.field.text)
+        s.type("<")
+        assertEquals("nos vemos manana", s.field.text)
+        s.logic.enter()
+        assertEquals("repetirlo es insistir", "nos vemos manana\n", s.field.text)
+        assertEquals("y con la palabra sin tocar", "hola\nque", Session().type("hola").apply { logic.enter() }.type("que").field.text)
+    }
+
+    @Test fun `quitar el salto de linea no es quitar la tilde`() {
+        val s = Session().type("nos vemos manana")
+        s.logic.enter()
+        s.type("< ")
+        assertEquals("nos vemos mañana ", s.field.text)
+        assertTrue("${s.rejected}", s.rejected.isEmpty())
+    }
+
+    @Test fun `intro tambien cierra las direcciones`() {
+        val s = Session().type("manana.com")
+        assertEquals("mañana.com", s.field.text)
+        s.field.multiline = false
+        s.logic.enter()
+        assertEquals("manana.com", s.field.text)
+    }
+
+    @Test fun `si intro envia el mensaje va con la ultima palabra corregida`() {
+        val s = Session().type("nos vemos manana")
+        s.field.multiline = false
+        s.logic.enter()
+        assertEquals(1, s.field.actions)
+        assertEquals("nos vemos mañana", s.field.text)
+        assertEquals("nada queda a medias", -1, s.field.composeStart)
+        assertTrue("también se aprende de ella", s.done.last().endsWith("mañana"))
+        s.type("<")
+        assertEquals("enviado ya no se deshace", "nos vemos mañan", s.field.text)
+    }
+
+    @Test fun `al buscar vale lo que se ve`() {
+        val s = Session().type("manana")
+        s.field.multiline = false
+        s.logic.enter(correct = false)
+        assertEquals("manana", s.field.text)
+        assertEquals(-1, s.field.composeStart)
+        assertTrue("ni se aprende como palabra suya", s.kept.isEmpty())
     }
 
     @Test fun `intro sobre una seleccion no deja recuerdos de lo borrado`() {

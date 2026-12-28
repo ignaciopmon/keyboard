@@ -5,10 +5,7 @@ import android.content.ClipboardManager
 import android.content.Context
 import android.graphics.Canvas
 import android.graphics.RectF
-import android.os.SystemClock
 import android.view.HapticFeedbackConstants
-import android.view.InputDevice
-import android.view.KeyCharacterMap
 import android.view.KeyEvent
 import android.view.MotionEvent
 import android.view.View
@@ -278,13 +275,13 @@ class Editing(
                 ic.performContextMenuAction(android.R.id.paste)
                 selecting = false
             }
-            Edit.UNDO -> press(ic, KeyEvent.KEYCODE_Z, CTRL)
-            Edit.REDO -> press(ic, KeyEvent.KEYCODE_Z, CTRL or SHIFT)
+            Edit.UNDO -> ic.press(KeyEvent.KEYCODE_Z, CTRL)
+            Edit.REDO -> ic.press(KeyEvent.KEYCODE_Z, CTRL or SHIFT)
         }
     }
 
     private fun arrow(ic: InputConnection, code: Int, forward: Boolean) {
-        if (selecting) shifted(ic, code) else if (!atEdge(ic, forward)) press(ic, code)
+        if (selecting) ic.pressShifted(code) else if (!atEdge(ic, forward)) ic.press(code)
     }
 
     /**
@@ -299,37 +296,10 @@ class Editing(
     /** Al principio o al final de todo el texto: [to] recibe lo que mide. */
     private fun jump(ic: InputConnection, code: Int, to: (length: Int) -> Int) {
         // Seleccionando, solo el campo sabe desde qué extremo se estaba ampliando.
-        if (selecting) return shifted(ic, code, CTRL)
+        if (selecting) return ic.pressShifted(code, CTRL)
         val all = ic.getExtractedText(ExtractedTextRequest(), 0)?.takeIf { it.text != null && it.partialStartOffset < 0 }
-        if (all == null) return press(ic, code, CTRL)
+        if (all == null) return ic.press(code, CTRL)
         val position = to(all.startOffset + all.text.length)
         ic.setSelection(position, position)
-    }
-
-    /** Hay campos que solo miran si la tecla Mayús está bajada, no lo que diga la flecha. */
-    private fun shifted(ic: InputConnection, code: Int, meta: Int = 0) {
-        send(ic, KeyEvent.ACTION_DOWN, KeyEvent.KEYCODE_SHIFT_LEFT, SHIFT)
-        press(ic, code, meta or SHIFT)
-        send(ic, KeyEvent.ACTION_UP, KeyEvent.KEYCODE_SHIFT_LEFT, 0)
-    }
-
-    private fun press(ic: InputConnection, code: Int, meta: Int = 0) {
-        send(ic, KeyEvent.ACTION_DOWN, code, meta)
-        send(ic, KeyEvent.ACTION_UP, code, meta)
-    }
-
-    private fun send(ic: InputConnection, action: Int, code: Int, meta: Int) {
-        val now = SystemClock.uptimeMillis()
-        ic.sendKeyEvent(
-            KeyEvent(
-                now, now, action, code, 0, meta, KeyCharacterMap.VIRTUAL_KEYBOARD, 0,
-                KeyEvent.FLAG_SOFT_KEYBOARD or KeyEvent.FLAG_KEEP_TOUCH_MODE, InputDevice.SOURCE_KEYBOARD,
-            ),
-        )
-    }
-
-    private companion object {
-        const val SHIFT = KeyEvent.META_SHIFT_ON or KeyEvent.META_SHIFT_LEFT_ON
-        const val CTRL = KeyEvent.META_CTRL_ON or KeyEvent.META_CTRL_LEFT_ON
     }
 }

@@ -70,11 +70,14 @@ class WordsActivity : Activity() {
     private fun show() = with(ui) {
         items.clear()
         items += text(getString(R.string.words_title), 28f, medium = true)
+        val own = brain.ownWords()
+        val all = brain.vocabulary()
+        if (all > 0) items += text(getString(R.string.words_count, all, own.size, brain.waiting()), 15.5f, palette.muted).apply { setPadding(0, dp(8), 0, 0) }
         section(R.string.words_fixes, R.string.words_fixes_text, brain.ownFixes().map { (from, to) -> "$from → $to" to { brain.forgetFix(from) } })
-        section(R.string.words_own, R.string.words_own_text, brain.ownWords().map { it to { brain.forgetWord(it) } })
+        section(R.string.words_own, R.string.words_own_text, own.map { it to { brain.forgetWord(it) } })
         section(R.string.words_never, R.string.words_never_text, brain.untouchable.sorted().map { it to { brain.forgetWord(it) } })
         section(R.string.words_hidden, R.string.words_hidden_text, brain.hidden.sorted().map { it to { brain.unhideWord(it) } })
-        val used = brain.habits.words.entries.filter { it.value >= 5 && it.key.length > 3 }.sortedByDescending { it.value }.take(40).map { it.key }
+        val used = brain.habits.words.entries.filter { it.value >= 5 && it.key.length > 3 }.sortedByDescending { it.value }.take(40).map { brain.habits.form(it.key, 2f) ?: it.key }
         section(R.string.words_used, R.string.words_used_text, used.map { it to { brain.forgetWord(it) } })
         if (items.size == 1) items += text(getString(R.string.words_empty), 15.5f, palette.muted).apply { setPadding(0, dp(12), 0, 0) }
         adapter.notifyDataSetChanged()

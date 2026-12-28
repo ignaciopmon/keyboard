@@ -11,6 +11,7 @@ import android.os.SystemClock
 import android.text.Editable
 import android.text.InputType
 import android.text.Selection
+import android.view.KeyEvent
 import android.view.MotionEvent
 import android.view.View
 import android.view.ViewGroup
@@ -70,6 +71,8 @@ class TranslateServiceTest {
             override fun deleteSurroundingText(a: Int, b: Int) = run { super.deleteSurroundingText(a, b) }
             override fun setSelection(a: Int, b: Int) = run { super.setSelection(a, b) }
             override fun performEditorAction(action: Int): Boolean { actions++; return true }
+            override fun sendKeyEvent(event: KeyEvent) =
+                event.action != KeyEvent.ACTION_DOWN || event.keyCode != KeyEvent.KEYCODE_ENTER || commitText("\n", 1)
         }
 
         private fun state() = listOf(Selection.getSelectionStart(text), Selection.getSelectionEnd(text),

@@ -81,6 +81,23 @@ class Dictionary private constructor(
         return n
     }
 
+    /** Deja en [out] los nodos de las palabras que se teclean igual que [word] («esta», «está») y devuelve cuántas son. */
+    internal fun twins(word: String, out: IntArray, node: Int = 0, depth: Int = 0, found: Int = 0): Int {
+        if (depth == word.length) {
+            if (freq[node] < 0 || found == out.size) return found
+            out[found] = node
+            return found + 1
+        }
+        val key = Letters.base(word[depth])
+        var count = found
+        var c = child[node]
+        while (c != 0) {
+            if (Letters.base(char[c]) == key) count = twins(word, out, c, depth + 1, count)
+            c = sibling[c]
+        }
+        return count
+    }
+
     internal fun style(lower: String, node: Int): String = when (style[node].toInt()) {
         1 -> lower.replaceFirstChar { it.uppercaseChar() }
         2 -> lower.uppercase()

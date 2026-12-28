@@ -14,8 +14,8 @@ class LocalField(private val changed: (LocalField) -> Unit = {}) : TextTarget {
     /** Mayúscula sola al empezar y después de punto. */
     var capitals = true
 
-    /** Qué hacer con Intro; devuelve true si ha escrito un salto de línea. */
-    var onEnter: () -> Boolean = { false }
+    /** Qué hacer con Intro, y si es [held], mantenida; devuelve true si ha escrito un salto de línea. */
+    var onEnter: (held: Boolean) -> Boolean = { false }
 
     fun set(text: String, cursor: Int = text.length) {
         this.text = text
@@ -64,7 +64,8 @@ class LocalField(private val changed: (LocalField) -> Unit = {}) : TextTarget {
         return last.isEmpty() || (last.length < before.length && last.last() in ".!?…")
     }
 
-    override fun enter() = onEnter()
+    override fun enter() = onEnter(false)
+    override fun holdEnter() = onEnter(true)
     override fun sendBackspace() = Unit
 
     override fun batch(block: () -> Unit) {
@@ -95,10 +96,13 @@ class Route(var to: TextTarget) : TextTarget {
     override fun deleteBefore(length: Int) = to.deleteBefore(length)
     override fun textBefore(length: Int) = to.textBefore(length)
     override fun textAfter(length: Int) = to.textAfter(length)
+    override fun reread(length: Int) = to.reread(length)
+    override fun ready() = to.ready()
     override fun hasSelection() = to.hasSelection()
     override fun select(length: Int) = to.select(length)
     override fun wantsCapital() = to.wantsCapital()
     override fun enter() = to.enter()
+    override fun holdEnter() = to.holdEnter()
     override fun sendBackspace() = to.sendBackspace()
     override fun batch(block: () -> Unit) = to.batch(block)
 }

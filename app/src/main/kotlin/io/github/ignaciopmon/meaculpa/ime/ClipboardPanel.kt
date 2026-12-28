@@ -51,6 +51,7 @@ class ClipboardPanel(context: Context, private val desk: Desk, private val clips
     private val header = ui.row()
     private val board = Board()
     private val scroll = ScrollView(context).apply {
+        hasten()
         isVerticalScrollBarEnabled = false
         addView(board, LayoutParams(MATCH_PARENT, WRAP_CONTENT))
     }

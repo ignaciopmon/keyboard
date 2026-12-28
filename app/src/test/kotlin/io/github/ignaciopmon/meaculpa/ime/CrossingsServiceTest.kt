@@ -205,6 +205,24 @@ class CrossingsServiceTest {
         assertNotNull("de vuelta en las letras, otra vez", deck.keys.odds)
     }
 
+    // --- Lo que se aprende al vaciarse el campo --------------------------------------------------------
+
+    @Test fun `al enviar se aprende la ultima palabra, y al borrar un buscador no`() {
+        type("wixkuy")
+        field.send()
+        assertEquals("", text)
+        assertEquals("en un chat estaba entera", 1, brain.waiting())
+        focus(Field(InputType.TYPE_CLASS_TEXT).apply { info.imeOptions = EditorInfo.IME_ACTION_SEARCH })
+        repeat(2) {
+            type("zurikx")
+            assertEquals("zurikx", text.lowercase())
+            // El aspa del buscador.
+            BaseInputConnection.removeComposingSpans(field.text)
+            field.text.clear(); field.tell(); pass(50)
+        }
+        assertTrue("${brain.ownWords()}", brain.ownWords().isEmpty() && brain.waiting() == 1)
+    }
+
     // --- Dictado --------------------------------------------------------------------------------------
 
     @Test fun `lo dictado no vuelve a escribirse tras enviar el mensaje`() {

@@ -11,6 +11,7 @@ import android.inputmethodservice.InputMethodService
 import android.os.Build
 import android.os.Handler
 import android.os.Looper
+import android.os.SystemClock
 import android.os.UserManager
 import android.text.InputType
 import android.view.View
@@ -59,8 +60,9 @@ class MeaCulpaService : InputMethodService(), KeyboardController.Host, StripView
         super.onCreate()
         configuration = Configuration(resources.configuration)
         brain = Brain.get(this)
-        target = EditorTarget({ currentInputConnection }, ::sendDownUpKeyEvents)
+        target = EditorTarget({ currentInputConnection }, ::sendDownUpKeyEvents) { settings.enter }
         controller = KeyboardController(this, brain, target, this)
+        target.onNews = { wrong -> if (isInputViewShown && translation == null) controller.reality(wrong, target.position) }
         editing = Editing({ currentInputConnection }, { target.hasSelection() })
         dictation = Dictation(this, this, object : Dictation.Listener {
             override fun onListening(on: Boolean) {
@@ -82,6 +84,7 @@ class MeaCulpaService : InputMethodService(), KeyboardController.Host, StripView
     override fun onDestroy() {
         brain.settings.prefs.unregisterOnSharedPreferenceChangeListener(onSetting)
         main.removeCallbacks(nudge)
+        main.removeCallbacks(prepare)
         dictation.stop()
         clips.stop()
         chip.stop()
@@ -128,7 +131,8 @@ class MeaCulpaService : InputMethodService(), KeyboardController.Host, StripView
     /** Vuelve a prepararlo todo sin salir de lo que se estaba escribiendo. */
     private fun resume() {
         dictation.stop()
-        controller.settingsChanged(target.position)
+        val enter = EnterKey(editor, settings.enter)
+        controller.settingsChanged(target.position, enter.shown, enter.held)
         if (translation != null) typeInBar()
     }
 
@@ -247,17 +251,21 @@ class MeaCulpaService : InputMethodService(), KeyboardController.Host, StripView
         stage?.arrange(false)
         dressStrip()
         val landscape = resources.configuration.orientation == Configuration.ORIENTATION_LANDSCAPE
-        controller.start(traits(info), target.position, landscape, firstPage(info), EditorTarget.action(info))
+        val enter = EnterKey(info, settings.enter)
+        controller.start(traits(info), target.position, landscape, firstPage(info), enter.shown, enter.held)
         translation?.let { it.reattach(); typeInBar() }
         clips.look()
         if (!restarting) chip.leaveOthers()
         chip.offer()
         dictation.resume()
+        main.removeCallbacks(prepare)
+        main.postDelayed(prepare, QUIET_MS)
     }
 
     override fun onFinishInputView(finishingInput: Boolean) {
         // Lo oído ya está en el campo. Si la app lo acaba de enviar, escribirlo otra vez lo devolvería.
         dictation.leave()
+        main.removeCallbacks(prepare)
         endTranslation()
         show(Place.KEYS)
         stage?.resizing = false
@@ -280,6 +288,7 @@ class MeaCulpaService : InputMethodService(), KeyboardController.Host, StripView
             correct = suggest && !webForm && variation != InputType.TYPE_TEXT_VARIATION_FILTER,
             learn = isText && !password && !EditorTarget.isIncognito(info),
             spaceAfterPunctuation = suggest,
+            sends = info.imeOptions and EditorInfo.IME_MASK_ACTION != EditorInfo.IME_ACTION_SEARCH && variation != InputType.TYPE_TEXT_VARIATION_FILTER,
         )
     }
 
@@ -319,6 +328,15 @@ class MeaCulpaService : InputMethodService(), KeyboardController.Host, StripView
         dictation.stop()
         endEmojiSearch()
         deck.panel = if (place == Place.KEYS) null else panels.getOrPut(place) { create(place) }
+    }
+
+    /** Hace por adelantado los paneles que más tardan en abrirse, de uno en uno y con el teclado quieto. */
+    private val prepare = object : Runnable {
+        override fun run() {
+            val place = HEAVY.firstOrNull { it !in panels } ?: return
+            if (SystemClock.uptimeMillis() - (deck ?: return).touchedAt >= QUIET_MS) panels[place] = create(place)
+            main.postDelayed(this, QUIET_MS)
+        }
     }
 
     private fun create(place: Place): Panel = when (place) {
@@ -379,6 +397,7 @@ class MeaCulpaService : InputMethodService(), KeyboardController.Host, StripView
             translation?.restart() ?: controller.settle(target.position)
         }
         editing.perform(action)
+        target.doubt()
     }
     override fun insert(text: String) = controller.insert(text)
     override fun backspace(repeating: Boolean) {
@@ -418,7 +437,10 @@ class MeaCulpaService : InputMethodService(), KeyboardController.Host, StripView
             override fun onChange() {
                 (deck?.bar as? TranslateBar)?.refresh()
                 if (emojiSearch != null) return
-                deck?.keys?.enterAction = if (opened.field.text.isBlank()) EditorTarget.action(editor) else EnterAction.DONE
+                // Con una frase a medias, Intro la da por buena; enviar es la siguiente, con la traducción ya a la vista.
+                val enter = EnterKey(editor, settings.enter).takeIf { opened.field.text.isBlank() }
+                deck?.keys?.enterAction = enter?.shown ?: EnterAction.DONE
+                deck?.keys?.enterHeld = enter?.held
             }
             override fun onFieldMoved() {
                 if (emojiSearch != null) return
@@ -476,6 +498,7 @@ class MeaCulpaService : InputMethodService(), KeyboardController.Host, StripView
         deck?.bar = bar
         controller.redirect(bar.field, learn = false)
         deck?.keys?.enterAction = EnterAction.SEARCH
+        deck?.keys?.enterHeld = null
     }
 
     private fun endEmojiSearch() {
@@ -522,6 +545,10 @@ class MeaCulpaService : InputMethodService(), KeyboardController.Host, StripView
     private companion object {
         /** La transición dura menos de medio segundo, pero en un móvil ocupado puede tardar más. */
         val NUDGES = longArrayOf(600, 1_500, 4_000)
+
+        val HEAVY = listOf(Place.EMOJI, Place.SHORTCUTS)
+        /** Sin tocar nada este rato, no se está escribiendo. */
+        const val QUIET_MS = 1_500L
 
         /** Claro u oscuro, y los colores del fondo de pantalla, que Android cambia como recursos. */
         const val REPAINT = ActivityInfo.CONFIG_UI_MODE or Int.MIN_VALUE

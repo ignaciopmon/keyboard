@@ -7,6 +7,7 @@ import io.github.ignaciopmon.meaculpa.core.Before
 import io.github.ignaciopmon.meaculpa.core.Habits
 import io.github.ignaciopmon.meaculpa.core.Layouts
 import io.github.ignaciopmon.meaculpa.core.Page
+import org.json.JSONArray
 import org.json.JSONObject
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
@@ -18,6 +19,7 @@ import org.robolectric.RuntimeEnvironment
 import org.robolectric.Shadows.shadowOf
 import org.robolectric.annotation.Config
 import java.io.File
+import java.time.Duration
 
 /** Lo que se guarda, y sobre todo que quien viene de la 1.1 no pierda nada. */
 @RunWith(RobolectricTestRunner::class)
@@ -43,16 +45,17 @@ class BrainTest {
         idle()
     }
 
-    /** Archivos escritos por la 1.1 de verdad tras unos 2000 toques. */
-    private fun install(vararg names: String) {
+    private fun file(name: String) = File(if (name == "words" || name == "habits") context.filesDir else device.filesDir, "$name.json")
+
+    /** Archivos escritos por la 1.1 de verdad tras unos 2000 toques, o por la 2.0 tras unos 4600. */
+    private fun install(vararg names: String, version: String = "1.1") {
         for (name in names) {
-            val folder = if (name == "words") context.filesDir else device.filesDir
-            folder.mkdirs()
-            javaClass.getResourceAsStream("/1.1/$name.json")!!.use { from -> File(folder, "$name.json").outputStream().use(from::copyTo) }
+            file(name).parentFile!!.mkdirs()
+            javaClass.getResourceAsStream("/$version/$name.json")!!.use { from -> file(name).outputStream().use(from::copyTo) }
         }
     }
 
-    private fun original(name: String) = JSONObject(javaClass.getResourceAsStream("/1.1/$name.json")!!.reader().readText())
+    private fun original(name: String, version: String = "1.1") = JSONObject(javaClass.getResourceAsStream("/$version/$name.json")!!.reader().readText())
 
     @Test fun `lo aprendido con la 1_1 sigue ahi tras actualizar`() {
         install("portrait", "landscape", "words")
@@ -124,7 +127,24 @@ class BrainTest {
         for (slip in Habits.Slip.entries) assertEquals(brain.habits.cost(slip), again.habits.cost(slip), 0.001f)
     }
 
-    @Test fun `de una palabra desconocida no se apunta nada hasta que se repite`() {
+    @Test fun `lo que se deshace deja de contar`() {
+        val brain = fresh()
+        brain.ensurePersonal()
+        brain.saw("casa", Before("mi", "en"))
+        val words = HashMap(brain.habits.words)
+        val pairs = brain.habits.pairs.mapValues { HashMap(it.value) }
+        for (before in listOf(Before("casa", "mi"), Before("hunterzz", "clave"), Before.NOTHING)) {
+            brain.saw("qué", before)
+            brain.unsaw("qué", before)
+        }
+        // Lo desconocido no se apuntó, así que tampoco se descuenta.
+        brain.unsaw("hunter2zz", Before("mi", "en"))
+        assertEquals(words, brain.habits.words)
+        assertEquals(pairs, brain.habits.pairs)
+        assertEquals(1f, brain.habits.total, 0f)
+    }
+
+    @Test fun `de lo que no se ha dejado escrito como palabra no se apunta nada`() {
         val brain = fresh()
         brain.ensurePersonal()
         brain.saw("hunter2zz", Before("es", "clave"))
@@ -133,6 +153,188 @@ class BrainTest {
         val saved = File(context.filesDir, "habits.json").readText()
         assertFalse(saved, "hunter" in saved)
         assertTrue("casa" in saved)
+    }
+
+    @Test fun `una palabra nueva se recuerda entre sesiones, y a la segunda es suya`() {
+        val first = fresh()
+        first.ensurePersonal()
+        first.keepWord("zurinetxo"); first.saw("zurinetxo", Before("con"))
+        assertTrue(first.ownWords().isEmpty())
+        settle(first)
+        val second = fresh()
+        second.ensurePersonal()
+        assertTrue(second.ownWords().isEmpty()); assertEquals(1, second.waiting())
+        assertEquals(1f, second.habits.pairs["con"]?.get("zurinetxo"))
+        second.keepWord("zurinetxo"); second.saw("zurinetxo", Before("con"))
+        assertEquals(listOf("zurinetxo"), second.ownWords())
+        settle(second)
+        val third = fresh().apply { ensurePersonal() }
+        assertEquals(listOf("zurinetxo"), third.ownWords())
+        assertTrue(third.sources.single { it.personal }.frequency("zurinetxo") > 0)
+    }
+
+    @Test fun `la que no vuelve en dos meses se olvida del todo`() {
+        val day = (System.currentTimeMillis() / 86_400_000).toInt()
+        context.filesDir.mkdirs()
+        File(context.filesDir, "words.json").writeText("""{"words":{"zurine":3},"waiting":{"viejuna":[1,${day - 70},0],"elegidilla":[1,${day - 70},1],"recientilla":[1,${day - 5},0]},"untouchable":[],"hidden":[]}""")
+        File(context.filesDir, "habits.json").writeText("""{"words":{"viejuna":1,"recientilla":1,"zurine":3},"pairs":{"la":{"viejuna":1,"recientilla":1},"viejuna":{"casa":1}},"fixes":{},"letters":20,"kept":0,"undone":0,"slips":[0,0,0,0],"total":5}""")
+        val brain = fresh()
+        brain.ensurePersonal()
+        assertEquals(listOf("zurine"), brain.ownWords()); assertEquals(1, brain.waiting())
+        settle(brain)
+        for (name in listOf("words.json", "habits.json")) {
+            val saved = File(context.filesDir, name).readText()
+            assertFalse(saved, "viejuna" in saved || "elegidilla" in saved)
+            assertTrue(saved, "recientilla" in saved)
+        }
+    }
+
+    @Test fun `la elegida a la primera se queda si se usa, aunque sea desde la barra`() {
+        val brain = fresh()
+        brain.ensurePersonal()
+        brain.keepWord("zurinetxo", sure = true); brain.saw("zurinetxo", Before("con"))
+        brain.keepWord("txikitero", sure = true); brain.saw("txikitero", Before("un"))
+        repeat(3) { brain.saw("zurinetxo", Before("con")) }
+        settle(brain)
+        val json = JSONObject(File(context.filesDir, "words.json").readText())
+        assertTrue("$json", json.getJSONObject("words").has("zurinetxo"))
+        assertTrue("$json", json.getJSONObject("waiting").has("txikitero"))
+    }
+
+    @Test fun `nada con cifras`() {
+        val brain = fresh()
+        brain.ensurePersonal()
+        repeat(3) { brain.keepWord("hunter2zz", sure = true); brain.saw("hunter2zz", Before("es")) }
+        settle(brain)
+        assertEquals(0, brain.waiting() + brain.ownWords().size)
+        assertFalse(context.filesDir.walk().filter { it.isFile }.any { "hunter" in it.readText() })
+    }
+
+    @Test fun `las mayusculas que pone se guardan y llegan a sus palabras`() {
+        val brain = fresh()
+        brain.ensurePersonal()
+        repeat(2) { brain.keepWord("Zurinetxo"); brain.cased("Zurinetxo", sure = false); brain.saw("Zurinetxo", Before("con")) }
+        repeat(3) { brain.cased("Pilar", sure = false); brain.saw("Pilar", Before("con")) }
+        settle(brain)
+        val again = fresh()
+        again.ensurePersonal()
+        assertEquals(listOf("Zurinetxo"), again.ownWords())
+        assertEquals("Pilar", again.habits.form("pilar"))
+        // Gritar o empezar a escribirla en minúscula lo deshace, no lo confunde.
+        again.cased("NO", sure = false)
+        assertEquals(null, again.habits.form("no"))
+    }
+
+    @Test fun `una errata apuntada deja de estarlo al cambiarla por la buena`() {
+        val brain = fresh()
+        brain.ensurePersonal()
+        brain.keepWord("teclasdo", sure = true); brain.saw("teclasdo", Before("el"))
+        assertEquals(listOf("teclasdo"), brain.ownWords())
+        brain.fixed("teclasdo", "teclado", sure = true)
+        assertTrue(brain.ownWords().isEmpty())
+        assertEquals(null, brain.habits.words["teclasdo"])
+    }
+
+    @Test fun `una errata aprendida a la tercera tambien se va al cambiarla`() {
+        val brain = fresh()
+        brain.ensurePersonal()
+        repeat(3) { brain.keepWord("bque"); brain.saw("bque", Before("con")) }
+        assertEquals(listOf("bque"), brain.ownWords())
+        brain.fixed("bque", "que", sure = true)
+        assertTrue(brain.ownWords().isEmpty())
+        assertEquals(null, brain.habits.words["bque"])
+    }
+
+    @Test fun `una palabra que ahora viene en el diccionario no se olvida`() {
+        val day = (System.currentTimeMillis() / 86_400_000).toInt()
+        context.filesDir.mkdirs()
+        // Se escribió una vez con el inglés quitado, y desde que está puesto se usa a diario.
+        File(context.filesDir, "words.json").writeText("""{"words":{},"waiting":{"casa":[1,${day - 70},0],"viejuna":[1,${day - 70},0]},"untouchable":[],"hidden":[]}""")
+        File(context.filesDir, "habits.json").writeText("""{"words":{"casa":40,"viejuna":1},"pairs":{"mi":{"casa":30,"viejuna":1}},"fixes":{},"letters":20,"kept":0,"undone":0,"slips":[0,0,0,0],"total":50}""")
+        val brain = fresh()
+        brain.ensurePersonal()
+        assertEquals(0, brain.waiting())
+        assertEquals(mapOf("casa" to 40f), brain.habits.words)
+        assertEquals(mapOf("mi" to mapOf("casa" to 30f)), brain.habits.pairs)
+    }
+
+    @Test fun `la que caduca deja de proponerse sin tener que reiniciar`() {
+        val brain = fresh()
+        brain.ensurePersonal()
+        brain.keepWord("elegidilla", sure = true)
+        assertTrue(brain.sources.any { it.personal && it.frequency("elegidilla") > 0 })
+        // Pasan dos meses con el teclado siempre en marcha.
+        brain.own.each { it.day -= 70 }
+        Brain::class.java.getDeclaredField("tidied").apply { isAccessible = true }.setInt(brain, 0)
+        brain.keepWord("otrapalabreja")
+        assertTrue(brain.ownWords().isEmpty())
+        assertFalse(brain.sources.any { it.personal })
+    }
+
+    @Test fun `lo olvidado y lo recien aprendido no esperan a guardarse`() {
+        val brain = fresh()
+        brain.ensurePersonal()
+        fun saved(name: String): String { Thread.sleep(400); return File(context.filesDir, name).readText() }
+        // Sin una pausa al escribir: nadie llega a llamar a saveNow.
+        repeat(2) { brain.keepWord("zurinetxo"); brain.saw("zurinetxo", Before("con")) }
+        assertTrue("zurinetxo" in saved("words.json"))
+        settle(brain)
+        assertTrue("zurinetxo" in saved("habits.json"))
+        brain.forgetWord("zurinetxo")
+        assertFalse("zurinetxo" in saved("words.json") || "zurinetxo" in saved("habits.json"))
+    }
+
+    @Test fun `una pausa corta guarda los toques, y las costumbres esperan a que se pare de verdad`() {
+        val brain = fresh()
+        brain.ensurePersonal()
+        settle(brain)
+        fun later(ms: Long) { shadowOf(Looper.getMainLooper()).idleFor(Duration.ofMillis(ms)); Thread.sleep(400) }
+        file("portrait").delete(); file("habits").delete()
+        brain.saw("casa", Before("con"))
+        brain.traced(brain.portrait)
+        later(1600)
+        assertTrue(file("portrait").exists())
+        assertFalse(file("habits").exists())
+        // Seguir escribiendo no guarda nada a medias.
+        brain.saw("casa", Before("una"))
+        brain.traced(brain.portrait)
+        later(3000)
+        assertFalse(file("habits").exists())
+        later(1100)
+        assertEquals(2.0, JSONObject(file("habits").readText()).getJSONObject("words").getDouble("casa"), 0.0)
+        // Y al esconder el teclado no se espera a nada.
+        brain.saw("casa", Before("la"))
+        settle(brain)
+        assertEquals(3.0, JSONObject(file("habits").readText()).getJSONObject("words").getDouble("casa"), 0.0)
+    }
+
+    @Test fun `la 2_0 puede seguir leyendo lo que se guarda`() {
+        val brain = fresh()
+        brain.ensurePersonal()
+        repeat(2) { brain.keepWord("zurine") }
+        brain.keepWord("unavez"); brain.keepWord("elegidilla", sure = true)
+        brain.neverCorrect("wasa", "casa")
+        settle(brain)
+        // Lo mismo que hacía al leer: todo lo de "words" son enteros, y solo lo que ya era suyo.
+        val json = JSONObject(File(context.filesDir, "words.json").readText())
+        val words = json.getJSONObject("words")
+        assertEquals(mapOf("zurine" to 2), words.keys().asSequence().associateWith { words.getInt(it) })
+        assertEquals("wasa", json.getJSONArray("untouchable").getString(0))
+        assertEquals(0, json.getJSONArray("hidden").length())
+    }
+
+    @Test fun `lo guardado por la 2_0 se lee igual`() {
+        context.filesDir.mkdirs()
+        File(context.filesDir, "words.json").writeText("""{"words":{"zurine":7,"iPhono":2},"untouchable":["wasa"],"hidden":["cosa"]}""")
+        File(context.filesDir, "habits.json").writeText("""{"words":{"casa":9,"zurine":7},"pairs":{"mi":{"casa":6}},"fixes":{"pexto":{"perfecto":2}},"letters":400,"kept":3,"undone":1,"slips":[1,0,2,0],"total":90}""")
+        val brain = fresh()
+        brain.ensurePersonal()
+        assertEquals(listOf("zurine", "iPhono"), brain.ownWords())
+        assertEquals(mapOf("casa" to 9f, "zurine" to 7f), brain.habits.words)
+        assertEquals(6f, brain.habits.pairs["mi"]?.get("casa"))
+        assertEquals("perfecto", brain.habits.fix("pexto", known = false))
+        assertEquals(setOf("cosa"), brain.hidden); assertEquals(setOf("wasa"), brain.untouchable)
+        assertEquals(90f, brain.habits.total, 0f)
     }
 
     @Test fun `borrar las palabras borra tambien los archivos`() {
@@ -147,6 +349,33 @@ class BrainTest {
         assertFalse(File(context.filesDir, "habits.json").exists())
         assertFalse(File(context.filesDir, "words.json").exists())
         assertTrue(brain.ownWords().isEmpty() && brain.untouchable.isEmpty())
+    }
+
+    @Test fun `borrar lo aprendido borra tambien lo que quedo a medio guardar o apartado`() {
+        install("words", "habits", "landscape", version = "2.0")
+        for (name in listOf("words", "habits")) File(file(name).path + ".tmp").writeText(file(name).readText().dropLast(20))
+        file("portrait").writeText("{\"version\":2,\"keys\":{\"a\":[1,2")
+        val brain = fresh()
+        brain.clearPersonal(); brain.forget()
+        settle(brain)
+        assertEquals(emptyList<String>(), context.filesDir.list()!!.filter { "words" in it || "habits" in it })
+        assertEquals(setOf("portrait.json", "landscape.json"), device.filesDir.list()!!.filter { "portrait" in it || "landscape" in it }.toSet())
+        assertEquals(0, fresh().run { portrait.stats.taps + landscape.stats.taps + vocabulary() + waiting() })
+    }
+
+    @Test fun `borrarlas tambien quita las que estaban a la espera`() {
+        val brain = fresh()
+        brain.ensurePersonal()
+        brain.keepWord("zurinetxo"); brain.saw("zurinetxo", Before("con")); brain.cased("Zurinetxo", sure = false)
+        settle(brain)
+        assertTrue("Zurinetxo" in File(context.filesDir, "words.json").readText())
+        brain.keepWord("otrapalabreja")
+        brain.clearPersonal()
+        settle(brain)
+        assertEquals(0, brain.waiting() + brain.vocabulary())
+        assertTrue(brain.habits.cases.isEmpty())
+        assertFalse(context.filesDir.walk().filter { it.isFile }.any { it.readText().let { t -> "zurinetxo" in t.lowercase() || "otrapalabreja" in t } })
+        assertEquals(0, fresh().apply { ensurePersonal() }.waiting())
     }
 
     @Test fun `lo quitado que se vuelve a escribir deja de estar quitado`() {
@@ -309,5 +538,89 @@ class BrainTest {
         again.ensurePersonal()
         assertEquals(brain.habits.words, again.habits.words)
         assertEquals(brain.habits.pairs, again.habits.pairs)
+    }
+
+    // --- De la 2.0 a la 2.1 --------------------------------------------------------------------
+
+    private val all = arrayOf("portrait", "landscape", "words", "habits")
+
+    /** Lo mismo que hay en un JSON, para compararlo sin que importe el orden. */
+    private fun plain(o: Any?): Any? = when (o) {
+        is JSONObject -> o.keys().asSequence().associateWith { plain(o.get(it)) }
+        is JSONArray -> (0 until o.length()).map { plain(o.get(it)) }
+        is Number -> o.toDouble()
+        else -> o
+    }
+
+    /** Todo lo de [old] está en [new] y vale igual; en [new] puede haber cosas que antes no se guardaban. */
+    private fun kept(name: String, old: JSONObject, new: JSONObject) {
+        for (key in old.keys()) assertEquals("$name.$key", plain(old.get(key)), plain(new.get(key)))
+    }
+
+    @Test fun `todo lo que guardo la 2_0 sigue igual al leerlo, al usarlo y al volver a guardarlo`() {
+        install(*all, version = "2.0")
+        val brain = fresh()
+        val habits = original("habits", "2.0")
+        assertEquals(plain(habits.getJSONObject("words")), brain.habits.words.mapValues { it.value.toDouble() })
+        assertEquals(setOf("zurinetxo", "gatzaga", "garzaga"), brain.ownWords().toSet())
+        val own = brain.sources.single { it.personal }
+        for (word in brain.ownWords()) assertTrue(word, own.frequency(word) > 0)
+        assertEquals(listOf("pexto" to "perfecto"), brain.ownFixes())
+        // Se guarda todo otra vez sin haber aprendido nada más.
+        brain.portrait.dirty = true; brain.landscape.dirty = true
+        brain.forgetFix("nadadenada")
+        brain.neverCorrect("wasa", "casa"); brain.hideWord("cosilla")
+        settle(brain)
+        for (name in listOf("portrait", "landscape")) kept(name, original(name, "2.0"), JSONObject(file(name).readText()))
+        kept("habits", habits.apply { put("undone", getDouble("undone") + 1) }, JSONObject(file("habits").readText()))
+        kept("words", original("words", "2.0").apply { remove("hidden") }, JSONObject(file("words").readText()))
+        // Y otra vuelta más: lo que se lee de la 2.1 es lo que se guardó.
+        val again = fresh()
+        assertEquals(brain.habits.words, again.habits.words); assertEquals(brain.habits.pairs, again.habits.pairs)
+        assertEquals(brain.habits.fixes, again.habits.fixes); assertEquals(brain.habits.letters, again.habits.letters, 0f)
+        assertEquals(brain.untouchable, again.untouchable); assertEquals(setOf("cosa", "cosilla"), again.hidden)
+    }
+
+    @Test fun `guardar y leer no cambia nada de lo nuevo`() {
+        install(*all, version = "2.0")
+        val brain = fresh()
+        var before = Before("mañana")
+        for (word in List(60) { "vamos a Gatzaga con Zurinetxo y sus txikiteros" }.joinToString(" ").split(' ') + "unavezsola") {
+            brain.keepWord(word); if (word[0].isUpperCase()) brain.cased(word, sure = false)
+            brain.saw(word, before)
+            before = Before(word.lowercase(), before.first)
+        }
+        settle(brain)
+        val again = fresh()
+        fun words(b: Brain) = ArrayList<String>().also { list -> b.own.each { list += "${it.form} ${it.times} ${it.settled || it.known} ${if (it.settled) 0 else it.day}" } }.toSet()
+        assertEquals(words(brain), words(again))
+        assertEquals(brain.habits.cases, again.habits.cases); assertEquals(brain.habits.total, again.habits.total, 0f)
+        for ((word, n) in brain.habits.recent()) assertEquals(word, n, again.habits.recent()[word] ?: 0f, 0.051f)
+        assertTrue("${again.ownWords()}", again.ownWords().containsAll(listOf("Gatzaga", "Zurinetxo", "txikiteros"))); assertEquals(1, again.waiting())
+    }
+
+    @Test fun `un archivo a medias, vacio o de otra cosa no se lleva por delante a los demas`() {
+        val broken = listOf<(String) -> String>({ "" }, { it.take(it.length / 2) }, { "{}" }, { "[]" }, { it.dropLast(1) }, { "\u0000".repeat(it.length) })
+        for ((i, harm) in broken.withIndex()) for (bad in all) {
+            install(*all, version = "2.0")
+            file(bad).writeText(harm(file(bad).readText()))
+            // Y lo que deja a medias quien se muere guardando.
+            for (name in all) File(file(name).path + ".tmp").writeText("{\"version\":2,\"ke")
+            val brain = fresh()
+            val where = "$bad, caso $i"
+            assertTrue(where, brain.sources.isNotEmpty())
+            if (bad != "portrait") assertEquals(where, 3757, brain.portrait.stats.taps)
+            if (bad != "landscape") assertEquals(where, 883, brain.landscape.stats.taps)
+            if (bad != "words") assertEquals(where, 3, brain.ownWords().size)
+            if (bad != "habits") assertEquals(where, 336, brain.habits.words.size)
+            // Se puede seguir escribiendo, y lo siguiente se guarda bien.
+            repeat(2) { brain.keepWord("txikitero"); brain.saw("txikitero", Before("un")) }
+            brain.portrait.dirty = true
+            settle(brain)
+            val again = fresh()
+            assertTrue(where, "txikitero" in again.ownWords())
+            assertEquals(where, 2f, again.habits.words["txikitero"])
+            if (bad != "words") assertEquals(where, 4, again.ownWords().size)
+        }
     }
 }

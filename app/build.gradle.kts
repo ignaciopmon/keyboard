@@ -1,4 +1,5 @@
 import java.util.Properties
+import java.util.zip.ZipFile
 
 plugins {
     id("com.android.application")
@@ -20,8 +21,8 @@ android {
         applicationId = "io.github.ignaciopmon.meaculpa"
         minSdk = 26
         targetSdk = 36
-        versionCode = 3
-        versionName = "2.0"
+        versionCode = 4
+        versionName = "2.1"
         testInstrumentationRunner = "androidx.test.runner.AndroidJUnitRunner"
         // El motor de traducción pesa unos 15 MB por procesador. El emulador, solo con -PemuladorX86.
         ndk.abiFilters += listOf("arm64-v8a", "armeabi-v7a") + if (project.hasProperty("emuladorX86")) listOf("x86_64") else emptyList()
@@ -51,7 +52,7 @@ android {
         }
     }
 
-    // Comprimido, el APK baja de 29 MB a 14; instalado ocupa lo mismo.
+    // Comprimidas, las bibliotecas ocupan bastante menos al bajar el APK; instalado ocupa lo mismo.
     packaging.jniLibs.useLegacyPackaging = true
     // Las bibliotecas traen sus textos en ochenta idiomas.
     androidResources.localeFilters += "es"
@@ -72,6 +73,35 @@ android {
             }
         }
     }
+}
+
+/**
+ * Mete en el APK el perfil de baseline-prof.txt donde Android 15 lo busca al instalar, venga de donde venga
+ * el APK: así el teclado ya está compilado desde el primer minuto. El que pone el plugin (assets/dexopt)
+ * solo lo leen las tiendas y la biblioteca profileinstaller, que aquí no está.
+ */
+abstract class EmbedProfile : DefaultTask() {
+    /** Lo que genera compileReleaseArtProfile: en la carpeta 0, el formato de Android 12 en adelante. */
+    @get:InputDirectory @get:PathSensitive(PathSensitivity.RELATIVE)
+    abstract val metadata: DirectoryProperty
+
+    @get:OutputDirectory
+    abstract val assets: DirectoryProperty
+
+    @TaskAction
+    fun embed() {
+        val profile = ZipFile(metadata.file("0/.dm").get().asFile).use { it.getInputStream(it.getEntry("primary.prof")).readBytes() }
+        check(String(profile, 0, 8, Charsets.ISO_8859_1) == "pro\u0000015\u0000") { "El perfil no está en el formato que lee Android 15" }
+        assets.file("art-profile/baseline.prof").get().asFile.apply { parentFile.mkdirs() }.writeBytes(profile)
+    }
+}
+
+androidComponents.onVariants(androidComponents.selector().withBuildType("release")) { variant ->
+    val embed = tasks.register<EmbedProfile>("embedReleaseProfile") {
+        dependsOn("compileReleaseArtProfile")
+        metadata.set(layout.buildDirectory.dir("intermediates/dex_metadata_directory/release/compileReleaseArtProfile"))
+    }
+    variant.sources.assets?.addGeneratedSourceDirectory(embed, EmbedProfile::assets)
 }
 
 kotlin {

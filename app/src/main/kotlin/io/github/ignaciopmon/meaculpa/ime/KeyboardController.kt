@@ -1,7 +1,10 @@
 package io.github.ignaciopmon.meaculpa.ime
 
 import android.content.Context
+import android.os.Handler
+import android.os.Looper
 import android.os.SystemClock
+import android.os.Trace
 import io.github.ignaciopmon.meaculpa.R
 import io.github.ignaciopmon.meaculpa.core.Before
 import io.github.ignaciopmon.meaculpa.core.Blame
@@ -42,9 +45,13 @@ class KeyboardController(
     private var profile = brain.portrait
     private var letters: KeyLayout = Layouts.of(Page.LETTERS, settings.numberRow, settings.emojiKey)
     private var layouts = mapOf(Page.LETTERS to letters)
+    /** Con qué ajustes se han hecho [layouts]. */
+    private var laidOut: Pair<Boolean, Boolean>? = null
     private var page = Page.LETTERS
     private var geometry = Geometry(letters)
     private var lettersGeometry = geometry
+    /** Tu puntería, se muevan o no las teclas. */
+    private var aim = geometry
     private var decoder: Decoder? = null
     /** Se crea con el primer trazo: a quien no desliza no le cuesta nada. */
     private var reader: ((Trail, Int, Boolean) -> List<String>)? = null
@@ -57,19 +64,24 @@ class KeyboardController(
     private var lastStart: Start? = null
     /** Lo que cuesta creer en cada letra por lo que se va escribiendo. */
     private var odds: FloatArray? = null
-    private val onBrainChange = {
+    /** Queda por poner al día lo aprendido con la última palabra. */
+    private var behind = false
+    private val lesson = Runnable { catchUp() }
+    private val main = Handler(Looper.getMainLooper())
+    private val onBrainChange = fun() {
+        if (learning) return
         // Menos toques que antes: se ha pulsado "Olvidar mis pulgares".
         if (profile.stats.taps < knownTaps) {
             logic.forgetTouches()
             knownTaps = profile.stats.taps
             knownBlames = profile.stats.blames
-            lettersGeometry = geometryOf(letters)
-            show(animate = true)
-        }
+            takeAim()
+            show(animate = settings.molded)
+        } else aim = profile.geometry(letters)
         rebuildDecoder()
     }
 
-    private class Start(val traits: FieldTraits, val landscape: Boolean, val page: Page, val action: EnterAction)
+    private class Start(val traits: FieldTraits, val landscape: Boolean, val page: Page, val action: EnterAction, val held: EnterAction?)
 
     var view: KeyboardView? = null
         set(value) {
@@ -88,6 +100,7 @@ class KeyboardController(
     }
 
     fun dispose() {
+        catchUp()
         brain.ignore(onBrainChange)
         brain.onMix = {}
     }
@@ -96,25 +109,38 @@ class KeyboardController(
     private fun fitKeys(widthDp: Float, heightDp: Float) {
         keySize = widthDp to heightDp
         if (!profile.fitTo(widthDp, heightDp)) return
-        lettersGeometry = geometryOf(letters)
+        takeAim()
         if (page == Page.LETTERS) show(animate = false)
         rebuildDecoder()
     }
 
     private fun newMemory() = TypingMemory({ letters }, profile.model, profile.stats)
 
-    fun start(traits: FieldTraits, cursor: Int, landscape: Boolean, firstPage: Page, action: EnterAction) {
+    /**
+     * [action] es lo que hará Intro, y [held], lo que hará al mantenerla pulsada. Con [offer], si el cursor está al
+     * final de una palabra se ofrece cambiarla.
+     */
+    fun start(
+        traits: FieldTraits, cursor: Int, landscape: Boolean, firstPage: Page,
+        action: EnterAction, held: EnterAction? = null, offer: Boolean = true,
+    ) {
         view?.dropGlide()
-        logic.abandon()
-        lastStart = Start(traits, landscape, firstPage, action)
-        brain.ensurePersonal()
+        logic.abandon(cursor)
+        catchUp(redo = false)
+        lastStart = Start(traits, landscape, firstPage, action, held)
+        // Recién arrancado, lo personal llega con los diccionarios: sin ellos no sirve de nada.
+        if (brain.sources.isNotEmpty()) brain.ensurePersonal()
         profile = brain.profile(landscape)
         // El entrenamiento, con sus teclas a todo lo ancho, puede haberlo pasado a otra medida.
         keySize?.let { (width, height) -> profile.fitTo(width, height) }
         // Han pasado unos segundos o unas horas: quizá ya no se coge el móvil igual.
         profile.model.posture.fade(0.5)
-        letters = Layouts.of(Page.LETTERS, settings.numberRow, settings.emojiKey)
-        layouts = Page.entries.associateWith { if (it == Page.LETTERS) letters else Layouts.of(it, settings.numberRow, settings.emojiKey) }
+        val keys = settings.numberRow to settings.emojiKey
+        if (keys != laidOut) {
+            layouts = Page.entries.associateWith { Layouts.of(it, keys.first, keys.second) }
+            letters = layouts.getValue(Page.LETTERS)
+            laidOut = keys
+        }
         memory = newMemory()
         logic = InputLogic(target, memory, this) { decoder }
         knownTaps = profile.stats.taps
@@ -122,10 +148,11 @@ class KeyboardController(
         page = firstPage
         view?.apply {
             enterAction = action
+            enterHeld = held
             dress(settings)
             spaceLabel = languageLabel()
         }
-        lettersGeometry = geometryOf(letters)
+        takeAim()
         rebuildDecoder()
         show(animate = false)
         logic.start(
@@ -137,18 +164,19 @@ class KeyboardController(
                 spaceAfterPunctuation = traits.spaceAfterPunctuation,
                 predict = settings.predict && settings.suggest,
                 glide = traits.suggest && settings.glide,
+                sends = traits.sends,
             ),
-            cursor,
+            cursor, offer,
         )
         view?.glides = logic.traits.glide
         updateShift(keepLock = false)
     }
 
-    /** Han cambiado los ajustes con el teclado abierto. */
-    fun settingsChanged(cursor: Int) {
+    /** Han cambiado los ajustes con el teclado abierto; uno de ellos puede ser lo que hace Intro. */
+    fun settingsChanged(cursor: Int, action: EnterAction? = lastStart?.action, held: EnterAction? = lastStart?.held) {
         val last = lastStart ?: return
-        start(last.traits, cursor, last.landscape, page, last.action)
-        lastStart = last
+        start(last.traits, cursor, last.landscape, page, action ?: last.action, held, offer = false)
+        lastStart = Start(last.traits, last.landscape, last.page, action ?: last.action, held)
     }
 
     /**
@@ -184,6 +212,7 @@ class KeyboardController(
     fun finish() {
         view?.dropGlide()
         logic.finish()
+        catchUp()
         brain.saveNow()
     }
 
@@ -195,10 +224,23 @@ class KeyboardController(
     /** Da por escrita la palabra en curso, sin volver a abrirla: se va a mover el cursor o a cambiar el texto. */
     fun settle(cursor: Int) = logic.cursorMoved(cursor, selection = true)
 
+    /** Ya se sabe qué hay escrito en la app; con [wrong], no era lo que se creía. */
+    fun reality(wrong: Boolean, position: Int) {
+        if (target.to !== app) return
+        logic.reality(wrong, position)
+        // Llega sin que se haya pulsado nada: si entre tanto se ha tocado la mayúscula, manda quien escribe.
+        if (view?.shift == offered) updateShift()
+    }
+
     private fun languageLabel(): String {
         val names = context.resources.getStringArray(R.array.language_names)
         val chosen = Settings.LANGUAGES.withIndex().filter { it.value in settings.languages }
-        return if (chosen.size == 1) names[chosen[0].index] else chosen.joinToString(" · ") { it.value.uppercase() }
+        return if (chosen.size == 1) names[chosen[0].index] else chosen.joinToString(" • ") { it.value.uppercase() }
+    }
+
+    private fun takeAim() {
+        aim = profile.geometry(letters)
+        lettersGeometry = if (settings.adapt) aim else Geometry(letters)
     }
 
     private fun geometryOf(layout: KeyLayout) = if (settings.adapt) profile.geometry(layout) else Geometry(layout)
@@ -213,9 +255,12 @@ class KeyboardController(
     private fun lean() { view?.odds = odds.takeIf { page == Page.LETTERS } }
 
     private fun rebuildDecoder() {
-        // El decodificador usa siempre tu puntería real, aunque las teclas no se muevan.
         reader = null
-        decoder = brain.sources.takeIf { it.isNotEmpty() }?.let { Decoder(profile.geometry(letters), it, brain.untouchable, brain.habits, brain.unwanted, brain.chat) }
+        redecode()
+    }
+
+    private fun redecode() {
+        decoder = brain.sources.takeIf { it.isNotEmpty() }?.let { Decoder(aim, it, brain.untouchable, brain.habits, brain.unwanted, brain.chat) }
     }
 
     private fun turn(to: Page) {
@@ -229,7 +274,25 @@ class KeyboardController(
     private fun updateShift(keepLock: Boolean = true) {
         val view = view ?: return
         if (keepLock && view.shift == Shift.LOCK || view.shiftHeld) return
-        view.shift = if (target.wantsCapital()) Shift.ON else Shift.OFF
+        guessed = !target.ready()
+        offered = if (target.wantsCapital()) Shift.ON else Shift.OFF
+        view.shift = offered
+    }
+
+    /** La mayúscula que puso el teclado por su cuenta, y si fue sin saber todavía qué hay delante. */
+    private var offered = Shift.OFF
+    private var guessed = false
+
+    /**
+     * Si se empieza a escribir antes de que la app haya contestado, la mayúscula que se ve es una suposición: para
+     * acertar hay que esperar. Devuelve true si no era esa.
+     */
+    private fun misguessed(): Boolean {
+        val guess = offered
+        if (!guessed || view?.shift != guess) return false
+        target.textBefore(1)
+        updateShift()
+        return view?.shift != guess
     }
 
     // --- Pulsaciones --------------------------------------------------------------------------
@@ -238,14 +301,17 @@ class KeyboardController(
     private fun dropChips() { strip?.chips = emptyList() }
 
     override fun onChar(key: Key, text: String, x: Float, y: Float, direct: Boolean) {
+        Trace.beginSection("MC tecla")
         dropChips()
         val tap = if (page == Page.LETTERS && !direct) Tap(x, y, key.id) else null
-        logic.type(text, tap, SystemClock.uptimeMillis())
+        val typed = if (!misguessed() || direct) text else if (view?.shift == Shift.ON) KeyboardView.upper(text) else text.lowercase()
+        logic.type(typed, tap, SystemClock.uptimeMillis())
         if (page == Page.SYMBOLS || page == Page.SYMBOLS_MORE) {
             // Tras un símbolo y un espacio, lo normal es seguir con letras.
             if (key.kind == KeyKind.SPACE && symbolTyped) turn(Page.LETTERS) else if (key.kind == KeyKind.CHAR) symbolTyped = true
         }
         updateShift()
+        Trace.endSection()
     }
 
     fun typeEmoji(emoji: String) = logic.type(emoji, null, SystemClock.uptimeMillis())
@@ -262,9 +328,11 @@ class KeyboardController(
     }
 
     override fun onBackspace(repeating: Boolean) {
+        Trace.beginSection("MC borrar")
         dropChips()
         logic.backspace(repeating)
         updateShift()
+        Trace.endSection()
     }
 
     override fun onDeleteWord() {
@@ -300,6 +368,7 @@ class KeyboardController(
             logic.aimless()
             return false
         }
+        misguessed()
         logic.glide(words, trail, view?.shift == Shift.ON, view?.shift == Shift.LOCK, SystemClock.uptimeMillis())
         updateShift()
         return true
@@ -318,11 +387,7 @@ class KeyboardController(
 
     override fun onKey(key: Key) {
         when (key.kind) {
-            KeyKind.ENTER -> {
-                dropChips()
-                logic.enter()
-                updateShift()
-            }
+            KeyKind.ENTER -> enter(held = false)
             KeyKind.EMOJI -> host.openEmoji()
             KeyKind.PAGE -> turn(
                 when {
@@ -335,6 +400,17 @@ class KeyboardController(
             )
             else -> Unit
         }
+    }
+
+    override fun onEnterHeld() = enter(held = true)
+
+    private fun enter(held: Boolean) {
+        dropChips()
+        val action = if (held) view?.enterHeld else view?.enterAction
+        // En un mensaje o una nota, la última palabra es una más. Al buscar o rellenar una casilla vale lo que se ve.
+        val prose = view?.enterHeld != null
+        logic.enter(held, correct = prose && (action == EnterAction.SEND || action == EnterAction.NEW_LINE))
+        updateShift()
     }
 
     override fun onEmoji() = host.openEmoji()
@@ -367,14 +443,36 @@ class KeyboardController(
         if (stats.taps == knownTaps && stats.blames == knownBlames) return
         knownTaps = stats.taps
         knownBlames = stats.blames
-        lettersGeometry = geometryOf(letters)
-        if (page == Page.LETTERS) show(animate = true)
         if (blames.isNotEmpty() && settings.confess) {
             strip?.say(apologyFor(blames.last()))
             if (settings.molded || settings.footprints) view?.confess(blames)
         }
-        brain.learned(profile)
+        if (behind) return
+        behind = true
+        // Esto pasa al empezar cada palabra: primero, que se vea la letra que se acaba de pulsar.
+        val view = view?.takeIf { it.isAttachedToWindow } ?: return catchUp()
+        view.postOnAnimation { main.post(lesson) }
     }
+
+    /** Pone al día teclas y decodificador con lo aprendido; sin [redo], solo lo apunta, porque se van a rehacer de todas formas. */
+    private fun catchUp(redo: Boolean = true) {
+        if (!behind) return
+        behind = false
+        Trace.beginSection("MC aprender")
+        if (redo) {
+            takeAim()
+            // Con las teclas rectas no hay nada que ver moverse.
+            if (page == Page.LETTERS) show(animate = settings.molded)
+            redecode()
+        }
+        learning = true
+        brain.learned(profile)
+        learning = false
+        Trace.endSection()
+    }
+
+    /** El aviso de que ha cambiado lo aprendido es nuestro. */
+    private var learning = false
 
     private fun apologyFor(blame: Blame): String {
         val lines = context.resources.getStringArray(R.array.apologies)
@@ -384,7 +482,11 @@ class KeyboardController(
     private fun name(c: Char) = if (c == ' ') context.getString(R.string.space_name) else "«${c.lowercaseChar()}»"
 
     override fun onWordKept(word: String) = brain.keepWord(word)
+    override fun onWordKept(word: String, sure: Boolean) = brain.keepWord(word, sure)
+    override fun onCased(word: String, sure: Boolean) = brain.cased(word, sure)
     override fun onWordDone(word: String, before: Before) = brain.saw(word, before)
+    override fun onWordUndone(word: String, before: Before) = brain.unsaw(word, before)
+    override fun onWordOutgrown(word: String) = brain.notWord(word)
     override fun onCorrectionRejected(word: String, offered: String) = brain.neverCorrect(word, offered)
     override fun onCorrectionKept(typed: String, applied: String) = brain.kept(typed, applied)
     override fun onFixed(typed: String, meant: String, sure: Boolean) = brain.fixed(typed, meant, sure)

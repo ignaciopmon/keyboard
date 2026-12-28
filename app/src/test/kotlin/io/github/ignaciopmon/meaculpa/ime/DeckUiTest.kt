@@ -633,7 +633,7 @@ class DeckUiTest : KeyboardController.Host {
 
     @Test fun `el tamano de las teclas solo se dice cuando esta quieto`() {
         assertEquals(1, sizes.size)
-        near(40.7f, sizes[0].first, 0.1f); near(65.2f, sizes[0].second, 0.2f)
+        near(40.7f, sizes[0].first, 0.1f); near(62.9f, sizes[0].second, 0.2f)
         arrange(true) { hand = Hand.RIGHT }
         assertEquals("$sizes", 2, sizes.size)
         near(sizes[0].first * 0.82f, sizes[1].first, 0.2f); near(sizes[0].second, sizes[1].second, 0.05f)
@@ -647,7 +647,7 @@ class DeckUiTest : KeyboardController.Host {
         drag(find(R.string.deck_edge_top).center(), 0f, -40f, release = false) { assertEquals("$sizes", 2, sizes.size) }
         letGo()
         assertEquals("$sizes", 3, sizes.size)
-        near(65.2f * settings.height / 100, sizes[2].second, 0.3f)
+        near(62.86f * settings.height / 100, sizes[2].second, 0.3f)
         stage.resizing = false
         arrange(true) { floating = true }
         assertEquals("$sizes", 4, sizes.size)

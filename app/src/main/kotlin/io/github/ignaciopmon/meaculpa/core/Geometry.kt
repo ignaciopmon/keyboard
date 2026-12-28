@@ -115,6 +115,16 @@ class Geometry(val layout: KeyLayout, val fits: Array<KeyFit>) {
     }
 
     /**
+     * Como el de arriba, pero un toque dudoso nunca es Intro: lo que cae junto a su borde es de la tecla de al
+     * lado. Una letra borrada o un punto de más se arreglan; un mensaje enviado a medias, no.
+     */
+    fun hitTestWary(x: Float, y: Float, odds: FloatArray?): Key {
+        val key = hitTest(x, y, odds)
+        if (key.kind != KeyKind.ENTER) return key
+        return sequenceOf(hitTest(x - WARY_X, y), hitTest(x, y - WARY_Y)).firstOrNull { it.kind != KeyKind.ENTER } ?: key
+    }
+
+    /**
      * Contorno de una tecla en unidades de teclado, en el sentido de las agujas del reloj.
      * [top] y [bottom] van de izquierda a derecha y comparten las esquinas con las vecinas.
      */
@@ -171,5 +181,8 @@ class Geometry(val layout: KeyLayout, val fits: Array<KeyFit>) {
         private const val CORE_X = 0.2f
         private const val CORE_Y = 0.22f
         private const val REACH = 0.95f
+        /** Lo que cede Intro por la izquierda, donde es más ancha que el punto, y por arriba. */
+        private const val WARY_X = 0.15f
+        private const val WARY_Y = 0.1f
     }
 }

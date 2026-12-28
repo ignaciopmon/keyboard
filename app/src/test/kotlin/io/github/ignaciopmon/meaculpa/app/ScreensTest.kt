@@ -168,6 +168,20 @@ class ScreensTest {
         assertTrue(activity.getString(R.string.words_empty) in activity.texts())
     }
 
+    @Test fun `cuenta las palabras que sabe y pone delante las que mas se usan`() {
+        val brain = fresh()
+        repeat(2) { brain.keepWord("chispún"); brain.saw("chispún", Before.NOTHING) }
+        repeat(4) { brain.keepWord("Zurine"); brain.cased("Zurine", sure = false); brain.saw("Zurine", Before.NOTHING) }
+        brain.keepWord("unasolavez"); brain.saw("unasolavez", Before.NOTHING)
+        brain.saw("casa", Before.NOTHING)
+        val activity = words()
+        val shown = activity.texts()
+        assertTrue("$shown", activity.getString(R.string.words_count, 3, 2, 1) in shown)
+        assertTrue("$shown", shown.indexOf("Zurine") in 1 until shown.indexOf("chispún"))
+        assertFalse("unasolavez" in shown)
+        picture("palabras-propias", activity)
+    }
+
     @Test fun `una lista larguisima no lo atasca`() {
         val brain = fresh()
         for (i in 0 until 400) repeat(2) { brain.keepWord("zz" + i.toString().map { 'a' + (it - '0') }.joinToString("")) }

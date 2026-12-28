@@ -73,7 +73,7 @@
     <string name="opt_molded">Ver las teclas moldeadas</string>
     <string name="opt_molded_text">Dibuja cada tecla con la forma que ha aprendido, ni recta ni redondeada.</string>
     <string name="opt_correct">Corregir al pulsar espacio</string>
-    <string name="opt_correct_text">Borra justo después para recuperar lo que habías escrito.</string>
+    <string name="opt_correct_text">También la última palabra al pulsar intro. Borra justo después para recuperar lo que habías escrito.</string>
     <string name="opt_suggest">Mostrar sugerencias</string>
     <string name="opt_predict">Adivinar la palabra siguiente</string>
     <string name="opt_predict_text">Según lo que llevas escrito y lo que sueles poner detrás.</string>
@@ -83,6 +83,15 @@
     <string name="opt_glide_trail_text">Enseña por dónde va el dedo mientras deslizas.</string>
     <string name="opt_confess">Pedir perdón</string>
     <string name="opt_confess_text">Avisa cuando aprende de una errata.</string>
+    <string name="opt_enter">Tecla intro</string>
+    <string-array name="enter_modes">
+        <item>Según el campo</item>
+        <item>Enviar siempre</item>
+    </string-array>
+    <string-array name="enter_texts">
+        <item>En chats, notas y correos salta de línea; en buscadores y formularios, busca o acepta. Mantenla pulsada para enviar desde un chat.</item>
+        <item>También envía en los chats que lo permiten; en notas y correos salta de línea. Mantenla pulsada para saltar de línea sin enviar.</item>
+    </string-array>
     <string name="section_languages">Idiomas</string>
     <string name="section_look">Aspecto</string>
     <string-array name="themes">
@@ -109,11 +118,12 @@
     <string name="opt_incognito_text">No aprende (salvo si entrenas), no recuerda y no guarda lo copiado mientras esté puesto.</string>
 
     <string name="words_title">Lo que sé de cómo escribes</string>
+    <string name="words_count">Palabras que te conozco: %1$d\nDe ellas, fuera del diccionario: %2$d\nA la espera de que las repitas: %3$d</string>
     <string name="words_empty">Todavía nada. Según escribas iré apuntando aquí tus palabras y las correcciones que haces siempre.</string>
     <string name="words_fixes">Lo que cambio sin preguntar</string>
     <string name="words_fixes_text">Lo has corregido a mano más de una vez, así que ya lo hago yo.</string>
     <string name="words_own">Tus palabras</string>
-    <string name="words_own_text">No están en el diccionario, pero las usas.</string>
+    <string name="words_own_text">No están en el diccionario. Primero, las que más usas.</string>
     <string name="words_never">Lo que no toco</string>
     <string name="words_never_text">Intenté corregirlo y me dijiste que no.</string>
     <string name="words_hidden">Lo que no propongo</string>
@@ -124,7 +134,7 @@
     <string name="words_remove">Quitar %1$s</string>
 
     <string name="section_privacy">Lo que guarda</string>
-    <string name="privacy_text">Se queda en el móvil. De tus toques guardo medias y recuentos por tecla. De tus palabras, cuáles usas, cuál sueles poner detrás de cuál y qué corriges, sin fechas ni dónde las escribiste (fuera del diccionario: %1$d). También los emojis recientes y lo que copias, que se borra en una hora salvo que lo fijes. En contraseñas y en modo incógnito no apunto nada de lo que escribes.\n\nInternet solo se usa para bajar los idiomas del traductor cuando los pides. Al dictar escucha el reconocimiento de voz de tu móvil, que según el modelo puede enviar el audio a su fabricante.</string>
+    <string name="privacy_text">Se queda en el móvil. De tus toques guardo medias y recuentos por tecla. De tus palabras, cuáles usas, con qué mayúsculas, cuál sueles poner detrás de cuál y qué corriges, sin fechas ni dónde las escribiste (fuera del diccionario: %1$d). Las que no están en el diccionario y solo has escrito una vez esperan con el día apuntado, y si en dos meses no las repites, se olvidan. También los emojis recientes y lo que copias, que se borra en una hora salvo que lo fijes. En contraseñas y en modo incógnito no apunto nada de lo que escribes.\n\nInternet solo se usa para bajar los idiomas del traductor cuando los pides. Al dictar escucha el reconocimiento de voz de tu móvil, que según el modelo puede enviar el audio a su fabricante.</string>
     <string name="forget_touch">Olvidar mis pulgares</string>
     <string name="forget_words">Olvidar mis palabras</string>
     <string name="forget_touch_ask">Las teclas volverán a su forma de fábrica y se perderá lo aprendido.</string>

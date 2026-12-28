@@ -32,6 +32,8 @@ class Settings(context: Context) {
     /** Escribir sin levantar el dedo de una letra a otra, y borrar palabras deslizando desde borrar. */
     var glide by flag("glide", true)
     var glideTrail by flag("glideTrail", true)
+    /** Aquí se cambia cómo se porta Intro mientras no se elija otra cosa en la app. */
+    var enter by choice("enter", EnterMode.entries, EnterMode.APP)
     /** Mientras está puesto no se aprende ni se guarda nada. */
     var incognito by flag("incognito", false)
 
@@ -42,7 +44,7 @@ class Settings(context: Context) {
     var borders by flag("borders", true)
     var numberRow by flag("numberRow", false)
     /** Tecla de emojis junto a la barra; sin ella, los emojis salen al mantener pulsada la coma. */
-    var emojiKey by flag("emojiKey", true)
+    var emojiKey by flag("emojiKey", false)
     var popups by flag("popups", true)
     var vibrate by flag("vibrate", true)
     /** Dibujar las teclas con la forma aprendida en vez de rectas. */

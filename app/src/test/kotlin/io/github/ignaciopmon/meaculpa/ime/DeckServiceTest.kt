@@ -8,6 +8,7 @@ import android.os.Binder
 import android.os.Build
 import android.os.IBinder
 import android.os.Looper
+import android.os.SystemClock
 import android.text.InputType
 import android.view.MotionEvent
 import android.view.View
@@ -277,5 +278,20 @@ class DeckServiceTest {
         checkDocked()
         // Con Android 15 y más el sistema ya no pinta la barra: detrás queda el fondo del teclado.
         if (Build.VERSION.SDK_INT < 35) assertEquals(service.palette.background, window.navigationBarColor)
+    }
+
+    @Test fun `los paneles que mas tardan se preparan sin molestar a quien escribe`() {
+        fun ready() = ReflectionHelpers.getField<Map<*, *>>(service, "panels").size
+        repeat(8) {
+            for (action in listOf(MotionEvent.ACTION_DOWN, MotionEvent.ACTION_UP)) {
+                val now = SystemClock.uptimeMillis()
+                decor.dispatchTouchEvent(MotionEvent.obtain(now, now, action, decor.width / 2f, decor.height - deck.keys.height / 2f, 0))
+                pass(400)
+            }
+            assertEquals("escribiendo", 0, ready())
+        }
+        pass(6_000)
+        assertEquals("quieto", 2, ready())
+        assertEquals(null, deck.panel)
     }
 }

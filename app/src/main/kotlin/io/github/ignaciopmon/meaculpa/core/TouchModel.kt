@@ -98,8 +98,8 @@ class TouchModel {
         val keys = layout.keys
         val sx = pooled(keys.filter { it.learnsX }, KeyFit.SIGMA_X) { doubleArrayOf(it.n, it.x, it.xx) }
         val sy = pooled(keys.filter { it.learnsY }, KeyFit.SIGMA_Y) { doubleArrayOf(it.n, it.y, it.yy) }
-        val mx = smooth(keys, { it.learnsX }, sx) { it.x }
-        val my = smooth(keys, { it.learnsY }, sy) { it.y }
+        val mx = smooth(keys, layout.alike, { it.learnsX }, sx) { it.x }
+        val my = smooth(keys, layout.alike, { it.learnsY }, sy) { it.y }
         val fits = Array(keys.size) { i ->
             val key = keys[i]
             if (!key.learnsY) return@Array KeyFit.FACTORY
@@ -143,12 +143,12 @@ class TouchModel {
     }
 
     /** Desvío más probable de cada tecla, dados los de todas. */
-    private fun smooth(keys: List<Key>, learns: (Key) -> Boolean, sigma: Double, sum: (Stats) -> Double): DoubleArray {
+    private fun smooth(keys: List<Key>, alike: Array<DoubleArray>, learns: (Key) -> Boolean, sigma: Double, sum: (Stats) -> Double): DoubleArray {
         val seen = keys.indices.filter { learns(keys[it]) && (stats[keys[it].id]?.n ?: 0.0) > 0.01 }
         val out = DoubleArray(keys.size)
         if (seen.isEmpty()) return out
         val n = seen.size
-        val a = Array(n) { i -> DoubleArray(i + 1) { j -> alike(keys[seen[i]], keys[seen[j]]) } }
+        val a = Array(n) { i -> DoubleArray(i + 1) { j -> alike[seen[i]][seen[j]] } }
         val b = DoubleArray(n)
         for (i in 0 until n) {
             val s = stats.getValue(keys[seen[i]].id)
@@ -163,19 +163,19 @@ class TouchModel {
         }
         for (i in 0 until n) { for (k in 0 until i) b[i] -= a[i][k] * b[k]; b[i] /= a[i][i] }
         for (i in n - 1 downTo 0) { for (k in i + 1 until n) b[i] -= a[k][i] * b[k]; b[i] /= a[i][i] }
-        for (i in keys.indices) if (learns(keys[i])) for (j in 0 until n) out[i] += alike(keys[i], keys[seen[j]]) * b[j]
+        for (i in keys.indices) if (learns(keys[i])) for (j in 0 until n) out[i] += alike[i][seen[j]] * b[j]
         return out
     }
 
-    /** Cuánto se espera que se parezcan los desvíos de dos teclas (covarianza). */
-    private fun alike(a: Key, b: Key): Double {
-        val u = a.cx - b.cx
-        val v = a.cy - b.cy
-        return COMMON + ACROSS * side(a.cx) * side(b.cx) + HANDS * tanh(a.cx - 5.0) * tanh(b.cx - 5.0) +
-            REGION * exp(-(u * u + v * v) / (2 * REACH * REACH)) + if (a === b) OWN else 0.0
-    }
-
     companion object {
+        /** Cuánto se espera que se parezcan los desvíos de dos teclas (covarianza). */
+        internal fun alike(a: Key, b: Key): Double {
+            val u = a.cx - b.cx
+            val v = a.cy - b.cy
+            return COMMON + ACROSS * side(a.cx) * side(b.cx) + HANDS * tanh(a.cx - 5.0) * tanh(b.cx - 5.0) +
+                REGION * exp(-(u * u + v * v) / (2 * REACH * REACH)) + if (a === b) OWN else 0.0
+        }
+
         /** De −1 (izquierda del todo) a 1. */
         private fun side(x: Float) = ((x - 5f) / 5f).toDouble()
 

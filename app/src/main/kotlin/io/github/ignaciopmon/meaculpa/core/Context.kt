@@ -47,20 +47,22 @@ data class Before(val first: String, val second: String? = null) {
  */
 class ContextModel private constructor(
     private val words: Int,
-    private val pairs: Lists,
+    internal val pairs: Lists,
     /** Para cada última palabra, dónde empiezan sus contextos de dos palabras en [earlier]. */
-    private val firstOf: IntArray,
-    private val earlier: IntArray,
-    private val triples: Lists,
+    internal val firstOf: IntArray,
+    internal val earlier: IntArray,
+    internal val triples: Lists,
 ) {
     /** Listas de sucesoras: la número i va de `start[i]` a `start[i+1]`; [rest] es lo que queda para las demás. */
-    private class Lists(val start: IntArray, val rest: ByteArray, val word: IntArray, val p: ByteArray)
+    internal class Lists(val start: IntArray, val rest: ByteArray, val word: IntArray, val p: ByteArray)
 
     /**
      * Recorre las sucesoras conocidas con su probabilidad, comparable con la que tienen las demás palabras
-     * sin saber nada. Devuelve lo que se ha descontado a estas otras.
+     * sin saber nada. Devuelve lo que se ha descontado a estas otras. Las del mismo `grade`, menor que
+     * [GRADES], tienen la misma probabilidad. Va en línea porque son miles por palabra, y si no cada número
+     * sería un objeto.
      */
-    fun successors(first: Int, second: Int, each: (line: Int, probability: Double) -> Unit): Double {
+    internal inline fun successors(first: Int, second: Int, each: (line: Int, grade: Int, probability: Double) -> Unit): Double {
         if (first !in firstOf.indices) return 1.0
         val rest = if (pairs.start[first] == pairs.start[first + 1]) 1.0 else P[pairs.rest[first].toInt() and 255]
         var total = rest
@@ -68,10 +70,16 @@ class ContextModel private constructor(
             val i = java.util.Arrays.binarySearch(earlier, firstOf[first], firstOf[first + 1], second)
             if (i >= 0) {
                 total *= P[triples.rest[i].toInt() and 255]
-                for (k in triples.start[i] until triples.start[i + 1]) each(triples.word[k], P[triples.p[k].toInt() and 255] / total)
+                for (k in triples.start[i] until triples.start[i + 1]) {
+                    val grade = triples.p[k].toInt() and 255
+                    each(triples.word[k], 256 + grade, P[grade] / total)
+                }
             }
         }
-        for (k in pairs.start[first] until pairs.start[first + 1]) each(pairs.word[k], P[pairs.p[k].toInt() and 255] / rest)
+        for (k in pairs.start[first] until pairs.start[first + 1]) {
+            val grade = pairs.p[k].toInt() and 255
+            each(pairs.word[k], grade, P[grade] / rest)
+        }
         return total
     }
 
@@ -83,9 +91,34 @@ class ContextModel private constructor(
 
     /** Lo mismo que da [successors] para [word] sola, o null si no se conoce. */
     fun probability(first: Int, second: Int, word: Int): Double? {
-        var best: Double? = null
-        successors(first, second) { line, p -> if (line == word && p > (best ?: 0.0)) best = p }
-        return best
+        if (first !in 0 until firstOf.size - 1) return null
+        val rest = if (pairs.start[first] == pairs.start[first + 1]) 1.0 else P[pairs.rest[first].toInt() and 255]
+        var best = -1.0
+        val i = java.util.Arrays.binarySearch(earlier, firstOf[first], firstOf[first + 1], second)
+        if (i >= 0) {
+            val k = java.util.Arrays.binarySearch(triples.word, triples.start[i], triples.start[i + 1], word)
+            if (k >= 0) best = P[triples.p[k].toInt() and 255] / (rest * P[triples.rest[i].toInt() and 255])
+        }
+        val k = java.util.Arrays.binarySearch(pairs.word, pairs.start[first], pairs.start[first + 1], word)
+        if (k >= 0) best = maxOf(best, P[pairs.p[k].toInt() and 255] / rest)
+        return best.takeIf { it > 0 }
+    }
+
+    /**
+     * Logaritmo decimal de la probabilidad de [word] detrás de [first] y, antes, [second]. Si no se han visto
+     * juntas, lo que quede para las demás se reparte según [alone], lo corriente que es ella sola.
+     */
+    fun log(first: Int, second: Int, word: Int, alone: Double): Double {
+        if (first !in 0 until firstOf.size - 1) return alone
+        var rest = 0.0
+        val i = java.util.Arrays.binarySearch(earlier, firstOf[first], firstOf[first + 1], second)
+        if (i >= 0) {
+            val k = java.util.Arrays.binarySearch(triples.word, triples.start[i], triples.start[i + 1], word)
+            if (k >= 0) return -(triples.p[k].toInt() and 255) / 25.0
+            rest = -(triples.rest[i].toInt() and 255) / 25.0
+        }
+        val k = java.util.Arrays.binarySearch(pairs.word, pairs.start[first], pairs.start[first + 1], word)
+        return rest + if (k >= 0) -(pairs.p[k].toInt() and 255) / 25.0 else -(pairs.rest[first].toInt() and 255) / 25.0 + alone
     }
 
     /** Número con el que el modelo conoce una palabra de contexto. */
@@ -97,7 +130,8 @@ class ContextModel private constructor(
     }
 
     companion object {
-        private val P = DoubleArray(256) { Math.pow(10.0, -it / 25.0) }
+        internal val P = DoubleArray(256) { Math.pow(10.0, -it / 25.0) }
+        internal const val GRADES = 512
 
         fun read(stream: InputStream): ContextModel {
             val bytes = stream.readBytes()

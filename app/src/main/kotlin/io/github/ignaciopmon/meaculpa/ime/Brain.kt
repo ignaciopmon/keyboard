@@ -14,15 +14,17 @@ import io.github.ignaciopmon.meaculpa.core.Habits
 import io.github.ignaciopmon.meaculpa.core.KeyLayout
 import io.github.ignaciopmon.meaculpa.core.LanguageMix
 import io.github.ignaciopmon.meaculpa.core.LearningStats
+import io.github.ignaciopmon.meaculpa.core.OwnWords
 import io.github.ignaciopmon.meaculpa.core.Source
 import io.github.ignaciopmon.meaculpa.core.TouchModel
 import org.json.JSONArray
 import org.json.JSONObject
 import java.io.File
 import java.io.FileOutputStream
+import java.util.concurrent.ConcurrentHashMap
 import java.util.concurrent.Executors
 
-/** Cómo estaba el teclado en un momento dado, para poder ver cómo ha ido cambiando. */
+/** Cómo estaba el teclado en un momento dado, para poder ver cómo ha ido cambiando. No cambia nunca: se guarda desde otro hilo. */
 class Snapshot(val taps: Int, val model: TouchModel)
 
 /** Lo aprendido con el móvil en una orientación: los pulgares no caen igual en vertical que en horizontal. */
@@ -55,7 +57,7 @@ class Profile(val name: String) {
         if (fx != 1.0 || fy != 1.0) {
             model.resize(fx, fy)
             strokes.resize(fx, fy)
-            for (s in history) s.model.resize(fx, fy)
+            history.replaceAll { Snapshot(it.taps, it.model.copy().apply { resize(fx, fy) }) }
         }
         keyWidth = width
         keyHeight = height
@@ -64,6 +66,18 @@ class Profile(val name: String) {
     }
 
     internal fun measured(width: Float, height: Float) { keyWidth = width; keyHeight = height }
+
+    /** Cómo está ahora mismo, para guardarlo mientras se sigue escribiendo. */
+    fun copy() = Profile(name).also {
+        it.measured(keyWidth, keyHeight)
+        model.copy(it.model)
+        strokes.copy(it.strokes)
+        it.stats.taps = stats.taps
+        it.stats.blames = stats.blames
+        it.stats.rescued = stats.rescued
+        it.stats.confusions += stats.confusions
+        it.history += history
+    }
 
     fun clear() {
         model.clear(); strokes.clear(); stats.clear(); history.clear()
@@ -97,7 +111,7 @@ class Brain private constructor(private val context: Context) {
         private set
     @Volatile var chat: Set<String> = emptySet()
         private set
-    private val personalWords = HashMap<String, Int>()
+    internal val own = OwnWords()
     private val rejected = HashSet<String>()
     private val banned = HashSet<String>()
 
@@ -107,8 +121,8 @@ class Brain private constructor(private val context: Context) {
     /** Lo que no se propone nunca: las groserías y lo que se ha quitado de las sugerencias. */
     val unwanted: Set<String> get() = if (banned.isEmpty()) rude else rude + banned
     val hidden: Set<String> get() = banned
-    private var personal: Dictionary? = null
-    private var personalReady = false
+    private var personal: Source? = null
+    @Volatile private var personalReady = false
     private val listeners = LinkedHashSet<() -> Unit>()
 
     @Volatile var sources: List<Source> = emptyList()
@@ -138,10 +152,14 @@ class Brain private constructor(private val context: Context) {
             val languages = wanted.mapNotNull { lang -> loaded[lang] ?: read(lang)?.also { loaded[lang] = it } }
             loaded.keys.retainAll(wanted.toSet())
             val views = languages.map { Expectation(it.dictionary, it.context, habits) }
+            for (file in listOf(personalFile, habitsFile)) runCatching {
+                if (!personalReady && file.exists()) early[file.name] = JSONObject(file.readText())
+            }
             main.post {
                 loadPersonal()
                 base = languages.map { it.dictionary }
                 mix = LanguageMix(views)
+                tidy()
                 publishSources()
             }
         }
@@ -171,27 +189,50 @@ class Brain private constructor(private val context: Context) {
     }
 
     private fun combine() {
-        sources = mix.sources() + listOfNotNull(personal?.let { Source(it, personal = true) })
+        sources = mix.sources() + listOfNotNull(personal)
     }
 
     /** Se ha escrito [word] detrás de [before]: ajusta qué idioma pesa más y aprende qué sueles poner ahí. */
     fun saw(word: String, before: Before) {
         if (mix.saw(word)) { combine(); onMix() }
         ensurePersonal()
-        // De lo que no es una palabra conocida no se apunta nada: podría ser cualquier cosa.
+        // De lo que ni es una palabra ni se ha dejado escrito como tal no se apunta nada: podría ser cualquier cosa.
         if (!personalReady || !knows(word)) return
-        habits.saw(word, Before(before.first.takeIf(::knows) ?: UNKNOWN, before.second?.takeIf(::knows)))
-        // Lo quitado de las sugerencias que se vuelve a usar deja de estar quitado.
+        habits.saw(word, known(before))
         val w = word.lowercase()
-        if (w in banned && (habits.words[w] ?: 0f) >= KEEP_AFTER) { banned -= w; savePersonal() }
+        if ((habits.words[w] ?: 0f) >= OwnWords.KEEP_AFTER) {
+            // También se usa una palabra al elegirla de la barra o deslizarla.
+            if (own.settle(w)) ownChanged = true
+            // Lo quitado de las sugerencias que se vuelve a usar deja de estar quitado.
+            if (banned.remove(w)) savePersonal()
+        }
         saveHabits()
     }
+
+    /** Lo que apuntó [saw] no vale: se ha deshecho, o esa palabra ha pasado a ser otra. */
+    fun unsaw(word: String, before: Before) {
+        if (!personalReady || !knows(word)) return
+        habits.unsaw(word, known(before))
+        saveHabits()
+    }
+
+    private fun known(before: Before) = Before(before.first.takeIf(::knows) ?: UNKNOWN, before.second?.takeIf(::knows))
 
     /** Avisa de que ha cambiado el peso de los idiomas (y con él, [sources]). */
     var onMix: () -> Unit = {}
 
-    private fun knows(word: String) = word.startsWith("<") || base.any { it.frequency(word) >= 0 } ||
-        (personal?.frequency(word) ?: -1) >= 0
+    private fun knows(word: String) = word.startsWith("<") || base.any { it.frequency(word) >= 0 } || own.has(word)
+
+    /** En mitad de una frase ha escrito [word] con esas mayúsculas porque ha querido (ver [Habits.cased]). */
+    fun cased(word: String, sure: Boolean) {
+        if (!personalReady || !knows(word)) return
+        val usual = base.filter { it.frequency(word) >= 0 }.maxByOrNull { it.frequency(word) }?.spelling(word)
+        // "Me dijo que NO" no enseña cómo se escribe "no".
+        if (usual != null && word != usual && word.none(Char::isLowerCase)) return
+        habits.cased(word, usual, sure)
+        if (habits.form(word.lowercase())?.let(own::spell) == true) { rebuildPersonal(); publishSources() }
+        saveHabits()
+    }
 
     fun kept(typed: String, applied: String) {
         if (!personalReady) return
@@ -202,6 +243,7 @@ class Brain private constructor(private val context: Context) {
 
     fun fixed(typed: String, meant: String, sure: Boolean) {
         if (!personalReady || !meant.split(' ').all(::knows)) return
+        if (sure) notWord(typed)
         habits.fixed(typed, meant, sure)
         // La dejó como estaba una vez, pero ahora la ha cambiado: se puede volver a corregir.
         if (sure && rejected.remove(typed.lowercase())) savePersonal()
@@ -212,23 +254,29 @@ class Brain private constructor(private val context: Context) {
 
     internal val personalFile get() = File(context.filesDir, "words.json")
 
+    /** Lo que ya se ha leído al cargar los diccionarios, en otro hilo: tras meses de uso no se lee en un momento. */
+    private val early = ConcurrentHashMap<String, JSONObject>()
+    private fun saved(file: File) = early.remove(file.name) ?: JSONObject(file.readText())
+
     private fun loadPersonal() {
         if (personalReady || !context.getSystemService(UserManager::class.java).isUserUnlocked) return
         personalReady = true
         runCatching {
             if (!personalFile.exists()) return@runCatching
-            val json = JSONObject(personalFile.readText())
-            val words = json.getJSONObject("words")
-            for (word in words.keys()) words.getInt(word).let { if (it >= KEEP_AFTER) personalWords[word] = it }
+            val json = saved(personalFile)
+            Codec.decode(json, own)
             val list = json.getJSONArray("untouchable")
             for (i in 0 until list.length()) rejected += list.getString(i)
             json.optJSONArray("hidden")?.let { for (i in 0 until it.length()) banned += it.getString(i) }
         // Los errores de JSON llevan dentro el texto del archivo: solo se apunta de qué clase son.
         }.onFailure { Log.e(TAG, "No se pueden leer las palabras propias: ${it.javaClass.simpleName}") }
         runCatching {
-            if (habitsFile.exists()) Codec.decode(JSONObject(habitsFile.readText()), habits)
+            if (habitsFile.exists()) Codec.decode(saved(habitsFile), habits)
             // Quien viene de la 1.1 ya tenía palabras propias: cuentan como usadas.
-            else for ((word, n) in personalWords) habits.words[word.lowercase()] = n.toFloat().coerceAtMost(20f)
+            else {
+                own.each { habits.words[it.form.lowercase()] = it.times.toFloat().coerceAtMost(20f) }
+                habits.restore(habits.total)
+            }
         }.onFailure {
             Log.e(TAG, "No se pueden leer las costumbres: ${it.javaClass.simpleName}")
             habits.clear()
@@ -250,29 +298,59 @@ class Brain private constructor(private val context: Context) {
         if (personalReady) return
         loadPersonal()
         // Sin los diccionarios cargados, solo con ellas, el teclado lo corregiría todo.
-        if (personalReady && base.isNotEmpty()) publishSources()
+        if (!personalReady || base.isEmpty()) return
+        tidy()
+        publishSources()
     }
 
     private fun rebuildPersonal() {
-        val words = personalWords.filterValues { it >= KEEP_AFTER }
-        personal = if (words.isEmpty()) null else Dictionary.of(words.mapValues { minOf(520, 400 + 10 * it.value) })
+        personal = own.dictionary()?.let { Source(it, personal = true, view = Expectation(it, null, habits)) }
     }
 
-    /** Una palabra desconocida pasa a ser tuya a la segunda vez que la escribes; hasta entonces no se guarda. */
-    fun keepWord(word: String) {
+    private fun today() = (System.currentTimeMillis() / 86_400_000).toInt()
+    private var tidied = 0
+
+    /** Olvida lo que se escribió una vez y no ha vuelto; lo que mientras tanto ha entrado en un diccionario, no. */
+    private fun tidy() {
+        if (!personalReady || base.isEmpty()) return
+        tidied = today()
+        val gone = own.expire(tidied)
+        if (gone.isEmpty()) return
+        habits.unlearn(gone.filterTo(HashSet()) { word -> base.none { it.frequency(word) >= 0 } })
+        rebuildPersonal()
+        ownChanged = true
+        saveHabits()
+    }
+
+    /**
+     * Ha escrito y dejado así una palabra que no está en ningún diccionario (ver [OwnWords.keep]). Hasta que
+     * pasa a ser suya se apunta, con lo que va delante y detrás, pero no se propone.
+     */
+    fun keepWord(word: String, sure: Boolean = false) {
         ensurePersonal()
         if (!personalReady || word.length !in 2..24 || base.isEmpty()) return
-        if (base.any { it.frequency(word) >= 0 }) return
-        // "DNI" o "iPhone" llevan sus mayúsculas; las del principio de frase o las de gritar, no.
-        val shouting = word.length > 4 && word.all { !it.isLowerCase() }
-        val key = if (word.drop(1).any(Char::isUpperCase) && !shouting) word else word.lowercase()
-        val times = (personalWords[key] ?: 0) + 1
-        personalWords[key] = times
-        if (personalWords.size > 3000) personalWords.entries.removeAll { it.value < KEEP_AFTER }
-        if (times < KEEP_AFTER) return
-        rebuildPersonal()
-        publishSources()
-        savePersonal()
+        // Una clave o un código no son una palabra.
+        if (word.any(Character::isDigit) || base.any { it.frequency(word) >= 0 }) return
+        val news = own.keep(word, sure, today(), base)
+        ownChanged = true
+        val old = own.crowded || today() != tidied
+        if (old) tidy()
+        if (news) { rebuildPersonal(); savePersonal() }
+        if (news || old) publishSources()
+        saveHabits()
+    }
+
+    /**
+     * Era una errata, o un trozo de otra, y ya estaba apuntada como palabra. Si la usa más, será que sí lo es; las que
+     * parecen una errata no lo son hasta la tercera (ver [OwnWords.keep]).
+     */
+    fun notWord(word: String) {
+        val most = OwnWords.KEEP_AFTER + 1
+        if (!personalReady || own.times(word) !in 1..most || (habits.words[word.lowercase()] ?: 0f) > most) return
+        habits.unlearn(setOf(word.lowercase()))
+        if (own.forget(word)) { rebuildPersonal(); publishSources() }
+        ownChanged = true
+        saveHabits()
     }
 
     fun neverCorrect(word: String, offered: String) {
@@ -283,13 +361,14 @@ class Brain private constructor(private val context: Context) {
         savePersonal()
     }
 
+    /** Hay palabras propias sin guardar. */
+    private var ownChanged = false
+
     private fun savePersonal() {
-        val json = JSONObject()
-            .put("words", JSONObject(personalWords.filterValues { it >= KEEP_AFTER } as Map<*, *>))
-            .put("untouchable", JSONArray(rejected))
-            .put("hidden", JSONArray(banned))
-            .toString()
-        worker.execute { write(personalFile, json) }
+        ownChanged = false
+        val never = JSONArray(rejected)
+        val hidden = JSONArray(banned)
+        worker.execute { write(personalFile, synchronized(own) { Codec.encode(own) }.put("untouchable", never).put("hidden", hidden).toString()) }
     }
 
     /** Quita una palabra: ni se propone ni cuenta como propia. */
@@ -297,12 +376,13 @@ class Brain private constructor(private val context: Context) {
         ensurePersonal()
         if (!personalReady) return
         habits.forget(word)
-        personalWords.keys.removeAll { it.equals(word, true) }
+        own.forget(word)
         rejected.remove(word.lowercase())
         rebuildPersonal()
         publishSources()
-        savePersonal()
-        saveHabits()
+        ownChanged = true
+        // Sin esperar: si el proceso se muere ahora, tiene que seguir olvidada.
+        saveNow()
     }
 
     /** Que no se vuelva a proponer [word], a no ser que se escriba más veces. */
@@ -319,8 +399,14 @@ class Brain private constructor(private val context: Context) {
         savePersonal()
     }
 
-    /** Palabras que no están en ningún diccionario y ya son tuyas. */
-    fun ownWords(): List<String> = personalWords.filterValues { it >= KEEP_AFTER }.keys.sortedBy { it.lowercase() }
+    /** Palabras que no están en ningún diccionario y ya son tuyas, las que más usas primero. */
+    fun ownWords(): List<String> = own.known().sortedWith(compareByDescending<String> { habits.words[it.lowercase()] ?: 0f }.thenBy { it.lowercase() })
+
+    /** Cuántas palabras distintas te conoce, contando esas. */
+    fun vocabulary(): Int = own.known().size + habits.words.keys.count { !own.has(it) }
+
+    /** Lo que has escrito una vez y espera a que lo repitas. */
+    fun waiting(): Int = own.waiting()
 
     /** Lo que se cambia sin preguntar, con la misma regla que al escribir. */
     fun ownFixes(): List<Pair<String, String>> =
@@ -332,7 +418,8 @@ class Brain private constructor(private val context: Context) {
     }
 
     fun clearPersonal() {
-        personalWords.clear()
+        own.clear()
+        ownChanged = false
         habits.clear()
         savedHabits = habits.version
         rejected.clear()
@@ -340,7 +427,8 @@ class Brain private constructor(private val context: Context) {
         personal = null
         settings.prefs.edit().apply { Settings.EMOJI_KEYS.forEach(::remove) }.apply()
         publishSources()
-        worker.execute { personalFile.delete(); habitsFile.delete() }
+        // Si el proceso murió guardando, también queda lo que iba a medias.
+        worker.execute { for (file in listOf(personalFile, habitsFile)) { file.delete(); half(file).delete() } }
     }
 
     // --- Lo aprendido de los toques ------------------------------------------------------
@@ -354,24 +442,34 @@ class Brain private constructor(private val context: Context) {
     /** Han cambiado los trazos de [profile], que no tienen que ver con sus toques. */
     fun traced(profile: Profile) {
         profile.dirty = true
-        main.removeCallbacks(save)
-        main.postDelayed(save, 1500)
+        // Solo los toques: con cada pausa al escribir se rehacía también el archivo de las costumbres, que tras meses de
+        // uso es medio mega y deja diez de basura. Ese espera a [saveHabits], o a que se esconda el teclado.
+        main.removeCallbacks(saveTouches)
+        main.postDelayed(saveTouches, 1500)
     }
 
     private val save = Runnable { saveNow() }
+    private val saveTouches = Runnable { saveProfiles() }
 
     fun saveNow() {
         main.removeCallbacks(save)
+        if (ownChanged) savePersonal()
         if (personalReady && habits.version != savedHabits) {
             savedHabits = habits.version
-            // Tras meses de uso pasarlas a texto lleva su tiempo, y esto ocurre al esconder el teclado.
-            worker.execute { write(habitsFile, synchronized(habits) { Codec.encode(habits).toString() }) }
+            // Tras meses de uso pasarlas a texto lleva su tiempo, y mientras tanto se puede seguir escribiendo.
+            worker.execute { write(habitsFile, Codec.encode(habits.copy()).toString()) }
         }
+        saveProfiles()
+    }
+
+    private fun saveProfiles() {
+        main.removeCallbacks(saveTouches)
         for (profile in listOf(portrait, landscape)) {
             if (!profile.dirty) continue
             profile.dirty = false
-            val json = Codec.encode(profile).toString()
-            worker.execute { write(File(folder, "${profile.name}.json"), json) }
+            // Pasarlo a texto lleva su tiempo, y para entonces quizá se haya vuelto a escribir.
+            val copy = profile.copy()
+            worker.execute { write(File(folder, "${copy.name}.json"), Codec.encode(copy).toString()) }
         }
     }
 
@@ -379,6 +477,7 @@ class Brain private constructor(private val context: Context) {
         for (profile in listOf(portrait, landscape)) {
             profile.clear()
             profile.dirty = true
+            worker.execute { broken(profile).delete() }
         }
         saveNow()
         changed()
@@ -400,18 +499,22 @@ class Brain private constructor(private val context: Context) {
             Log.e(TAG, "No se puede leer lo aprendido (${profile.name}); se empieza de cero", it)
             profile.clear()
             // Se aparta en vez de pisarlo: puede que otra versión sí sepa leerlo.
-            file.renameTo(File(folder, "${profile.name}.roto.json"))
+            file.renameTo(broken(profile))
         }
     }
+
+    private fun broken(profile: Profile) = File(folder, "${profile.name}.roto.json")
 
     private fun oldRowHeight(landscape: Boolean): Float {
         val dp = if (landscape) (if (settings.numberRow) 34f else 40f) else if (settings.numberRow) 48f else 55f
         return dp * settings.height / 100
     }
 
+    private fun half(file: File) = File(file.path + ".tmp")
+
     private fun write(file: File, text: String) {
         // Primero a un archivo aparte: si se corta a medias o no queda sitio, lo anterior sigue intacto.
-        val temp = File(file.path + ".tmp")
+        val temp = half(file)
         runCatching {
             FileOutputStream(temp).use { it.write(text.toByteArray()); it.fd.sync() }
             check(temp.renameTo(file)) { "No se puede renombrar" }
@@ -423,7 +526,6 @@ class Brain private constructor(private val context: Context) {
 
     companion object {
         private const val TAG = "MeaCulpa"
-        private const val KEEP_AFTER = 2
         private const val UNKNOWN = "<?>"
 
         @android.annotation.SuppressLint("StaticFieldLeak") // Es el contexto de la aplicación.
@@ -433,7 +535,7 @@ class Brain private constructor(private val context: Context) {
     }
 }
 
-fun TouchModel.copy(): TouchModel = TouchModel().also { copy ->
+fun TouchModel.copy(into: TouchModel = TouchModel()): TouchModel = into.also { copy ->
     for ((id, s) in stats) copy.stats[id] = TouchModel.Stats().apply { n = s.n; x = s.x; y = s.y; xx = s.xx; yy = s.yy }
 }
 
@@ -470,6 +572,25 @@ internal object Codec {
         }
     }
 
+    /**
+     * Lo de "words" es lo mismo que guardaban las versiones anteriores, por si se vuelve a una; las que aún no
+     * se quedan, que no las saben leer, van aparte: cuántas veces, qué día y si ya se proponen.
+     */
+    fun encode(own: OwnWords) = JSONObject().apply {
+        val words = JSONObject()
+        val waiting = JSONObject()
+        own.each { if (it.settled) words.put(it.form, it.times) else waiting.put(it.form, JSONArray(listOf(it.times, it.day, if (it.known) 1 else 0))) }
+        put("words", words)
+        put("waiting", waiting)
+    }
+
+    fun decode(json: JSONObject, own: OwnWords) {
+        val words = json.getJSONObject("words")
+        for (form in words.keys()) words.getInt(form).let { if (it >= OwnWords.KEEP_AFTER) own.restore(form, it, 0, true) }
+        val waiting = json.optJSONObject("waiting") ?: return
+        for (form in waiting.keys()) waiting.getJSONArray(form).let { own.restore(form, it.getInt(0), it.getInt(1), it.getInt(2) == 1) }
+    }
+
     fun encode(habits: Habits) = JSONObject().apply {
         fun counts(map: Map<String, Float>) = JSONObject().apply { for ((k, v) in map) put(k, Math.round(v * 100) / 100.0) }
         fun table(map: Map<String, Map<String, Float>>) = JSONObject().apply { for ((k, v) in map) put(k, counts(v)) }
@@ -482,10 +603,14 @@ internal object Codec {
         put("words", counts(habits.words))
         put("pairs", table(habits.pairs))
         put("fixes", table(habits.fixes))
+        put("cases", table(habits.cases))
+        // Con un decimal, que basta: con más se podría sacar en qué orden se escribieron.
+        put("lately", JSONObject().apply { for ((k, v) in habits.recent()) put(k, Math.round(v * 10) / 10.0) })
     }
 
     fun decode(json: JSONObject, habits: Habits) {
         fun counts(o: JSONObject) = HashMap<String, Float>().apply { for (k in o.keys()) put(k, o.getDouble(k).toFloat()) }
+        json.optJSONObject("lately")?.let { habits.remember(counts(it)) }
         habits.restore(json.getDouble("total").toFloat())
         habits.letters = json.getDouble("letters").toFloat()
         habits.kept = json.getDouble("kept").toFloat()
@@ -493,8 +618,8 @@ internal object Codec {
         val slips = json.getJSONArray("slips")
         for (i in 0 until minOf(slips.length(), habits.slips.size)) habits.slips[i] = slips.getDouble(i).toFloat()
         habits.words += counts(json.getJSONObject("words"))
-        for ((name, into) in listOf("pairs" to habits.pairs, "fixes" to habits.fixes)) {
-            val table = json.getJSONObject(name)
+        for ((name, into) in listOf("pairs" to habits.pairs, "fixes" to habits.fixes, "cases" to habits.cases)) {
+            val table = json.optJSONObject(name) ?: continue
             for (k in table.keys()) into[k] = counts(table.getJSONObject(k))
         }
     }

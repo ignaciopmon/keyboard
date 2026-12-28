@@ -27,6 +27,7 @@ import io.github.ignaciopmon.meaculpa.core.Key
 import io.github.ignaciopmon.meaculpa.core.Layouts
 import io.github.ignaciopmon.meaculpa.core.Page
 import io.github.ignaciopmon.meaculpa.ime.Brain
+import io.github.ignaciopmon.meaculpa.ime.EnterMode
 import io.github.ignaciopmon.meaculpa.ime.Fonts
 import io.github.ignaciopmon.meaculpa.ime.KeyShape
 import io.github.ignaciopmon.meaculpa.ime.Palettes
@@ -56,6 +57,8 @@ class MainActivity : Activity() {
     private lateinit var scroll: ScrollView
     private lateinit var heightBar: SeekBar
     private lateinit var heightText: TextView
+    private lateinit var enterText: TextView
+    private lateinit var enterModes: LinearLayout
     private val refresh = { showLearned() }
     // Guardado en un campo: Android solo se queda con una referencia débil.
     private val onSetting = SharedPreferences.OnSharedPreferenceChangeListener { _, _ -> showSettings() }
@@ -310,7 +313,20 @@ class MainActivity : Activity() {
             toggle(getString(R.string.opt_glide), getString(R.string.opt_glide_text), { s.glide }) { s.glide = it },
             toggle(getString(R.string.opt_glide_trail), getString(R.string.opt_glide_trail_text), { s.glideTrail }) { s.glideTrail = it },
             toggle(getString(R.string.opt_confess), getString(R.string.opt_confess_text), { s.confess }) { s.confess = it },
+            enterRow(),
         ))
+    }
+
+    /** Las dos maneras de portarse de Intro, con lo que significa la elegida. */
+    private fun enterRow(): View = with(ui) {
+        column().apply {
+            setPadding(dp(16), dp(10), dp(16), dp(14))
+            add(text(getString(R.string.opt_enter), 16f))
+            enterText = text("", 13.5f, palette.muted)
+            add(enterText, dp(2))
+            enterModes = column()
+            add(enterModes, dp(10))
+        }
     }
 
     private fun bar(parent: LinearLayout) = with(ui) {
@@ -388,7 +404,11 @@ class MainActivity : Activity() {
     /** Incógnito, el portapapeles y el tamaño también se cambian desde el propio teclado. */
     private fun showSettings() {
         ui.readToggles()
-        val percent = brain.settings.height
+        val s = brain.settings
+        enterText.text = resources.getStringArray(R.array.enter_texts)[s.enter.ordinal]
+        enterModes.removeAllViews()
+        enterModes.add(ui.segments(resources.getStringArray(R.array.enter_modes).toList(), s.enter.ordinal) { s.enter = EnterMode.entries[it] })
+        val percent = s.height
         heightText.text = getString(R.string.percent, percent)
         heightBar.progress = (percent - Settings.MIN_HEIGHT) / 5
     }

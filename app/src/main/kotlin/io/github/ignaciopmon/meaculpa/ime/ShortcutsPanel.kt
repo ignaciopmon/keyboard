@@ -20,6 +20,7 @@ import android.view.ViewConfiguration
 import android.view.ViewGroup
 import android.view.ViewOutlineProvider
 import android.view.accessibility.AccessibilityNodeInfo
+import android.view.animation.AnimationUtils
 import io.github.ignaciopmon.meaculpa.R
 import kotlin.math.abs
 import kotlin.math.ceil
@@ -91,14 +92,14 @@ class ShortcutsPanel(context: Context, private val desk: Desk) : ViewGroup(conte
     private fun wake() {
         if (running || !isAttachedToWindow) return
         running = true
-        lastFrame = SystemClock.uptimeMillis()
+        lastFrame = AnimationUtils.currentAnimationTimeMillis()
         postOnAnimation(frame)
     }
 
     private fun step() {
         // Mientras el panel no haya cambiado de alto, las posiciones no cuadran.
         if (turning) return postOnAnimation(frame)
-        val now = SystemClock.uptimeMillis()
+        val now = AnimationUtils.currentAnimationTimeMillis()
         val dt = min(0.05f, (now - lastFrame) / 1000f)
         scroll(page) { advance(dt) }
         scroll(list) { advance(dt) }
@@ -137,6 +138,7 @@ class ShortcutsPanel(context: Context, private val desk: Desk) : ViewGroup(conte
         init {
             contentDescription = context.getString(shortcut.label)
             isSoundEffectsEnabled = false
+            hasten()
             outlineProvider = object : ViewOutlineProvider() {
                 override fun getOutline(view: View, outline: Outline) = outline.setRoundRect(0, 0, view.width, view.height, view.height / 2f)
             }

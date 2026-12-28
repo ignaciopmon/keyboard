@@ -48,6 +48,8 @@ class KeyLayout(val rows: List<List<Key>>) {
     val columns = COLUMNS
     val rowCount = rows.size
     private val byChar = keys.filter { it.char != null }.associateBy { it.char!! }
+    /** [TouchModel.alike] de cada tecla con cada una: con cada palabra hacen falta todas, y son siempre las mismas. */
+    internal val alike by lazy { Array(keys.size) { i -> DoubleArray(keys.size) { TouchModel.alike(keys[i], keys[it]) } } }
 
     fun keyFor(char: Char): Key? = byChar[char] ?: byChar[Letters.base(char)]
 

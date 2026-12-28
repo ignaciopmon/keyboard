@@ -93,6 +93,8 @@ class EmojiView(context: Context, private val palette: Palette, private val sett
     private var kaomoji = false
     /** Categoría en la que se está. */
     private var current = -1
+    /** Los nombres de las que hay ahora en la cabecera: al reabrir el panel suelen ser las mismas. */
+    private var tabbed = emptyList<String>()
     private var erasing: Runnable? = null
 
     private val pieces = Pieces(context, palette)
@@ -229,6 +231,13 @@ class EmojiView(context: Context, private val palette: Palette, private val sett
         val sections = (if (kaomoji) source.kaomojis else source.groups).mapIndexed { i, list -> Section(names[i], if (kaomoji) 0 else ICONS[i], list) }
         val recent = Section(context.getString(R.string.voice_recents), R.drawable.ic_cat_recent, recents)
         grid.fill(if (recents.isEmpty()) sections else listOf(recent) + sections)
+        if (grid.sections.map { it.name } != tabbed) dressTabs(recent)
+        tabScroll.scrollTo(0, 0)
+        highlight(0)
+    }
+
+    private fun dressTabs(recent: Section) {
+        tabbed = grid.sections.map { it.name }
         tabs.removeAllViews()
         grid.sections.forEachIndexed { i, section ->
             val label = kaomoji && section !== recent
@@ -237,9 +246,7 @@ class EmojiView(context: Context, private val palette: Palette, private val sett
             tab.setOnClickListener { tick(); grid.goTo(i) }
             tabs.addView(tab, pieces.at(if (label) WRAP_CONTENT else 34, 34, right = 0.7))
         }
-        tabScroll.scrollTo(0, 0)
         current = -1
-        highlight(0)
     }
 
     private fun highlight(index: Int) {
@@ -289,6 +296,8 @@ class EmojiView(context: Context, private val palette: Palette, private val sett
         }
         private val corner = Path()
         private val cornerPaint = Paint(Paint.ANTI_ALIAS_FLAG).apply { color = alpha(palette.muted, 0.7f) }
+
+        init { hasten() }
 
         private val side get() = (if (kaomoji) 0f else 5f) * density
         private val columns get() = max(if (kaomoji) 3 else 5, ((width - 2 * side) / ((if (kaomoji) 103f else 44.5f) * density)).roundToInt())

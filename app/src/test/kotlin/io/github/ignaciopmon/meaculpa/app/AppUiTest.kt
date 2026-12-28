@@ -11,6 +11,7 @@ import android.widget.TextView
 import io.github.ignaciopmon.meaculpa.R
 import io.github.ignaciopmon.meaculpa.core.Letters
 import io.github.ignaciopmon.meaculpa.ime.Brain
+import io.github.ignaciopmon.meaculpa.ime.EnterMode
 import io.github.ignaciopmon.meaculpa.ime.KeyboardView
 import io.github.ignaciopmon.meaculpa.ime.Theme
 import org.junit.Assert.assertEquals
@@ -118,6 +119,22 @@ class AppUiTest {
         assertTrue(!settings.glide && !settings.glideTrail)
         press("Escribir deslizando"); press("Dibujar el trazo")
         assertTrue(settings.glide && settings.glideTrail)
+    }
+
+    @Test fun `la tecla intro se elige en los ajustes`() {
+        val settings = Brain.get(RuntimeEnvironment.getApplication()).settings
+        settings.prefs.edit().clear().commit()
+        val main = Robolectric.buildActivity(MainActivity::class.java).setup().get()
+        fun find(text: String) = views(main.window.decorView).filterIsInstance<TextView>().firstOrNull { it.text.toString() == text }
+        val (asks, sends) = main.resources.getStringArray(R.array.enter_texts)
+        assertEquals("viene puesto lo que pida el campo", EnterMode.APP, settings.enter)
+        assertTrue(find(asks) != null && find(sends) == null)
+        find("Enviar siempre")!!.performClick(); pass(50)
+        assertEquals(EnterMode.SEND, settings.enter)
+        assertTrue("se explica la elegida", find(asks) == null && find(sends) != null)
+        picture("ajuste_intro", generateSequence<View>(find("Tecla intro")) { it.parent as? View }.elementAt(2))
+        find("Según el campo")!!.performClick(); pass(50)
+        assertEquals(EnterMode.APP, settings.enter)
     }
 
     @Test fun `el aviso de lejos se borra al acertar`() {

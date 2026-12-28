@@ -14,7 +14,6 @@ import android.os.Build
 import android.view.HapticFeedbackConstants
 import android.view.ViewGroup
 import android.view.WindowInsets
-import android.view.animation.PathInterpolator
 import kotlin.math.max
 import kotlin.math.min
 import kotlin.math.roundToInt
@@ -72,6 +71,7 @@ class DeckStage(context: Context, val deck: KeyboardDeck, private val palette: P
 
     init {
         setWillNotDraw(false)
+        hasten()
         clipChildren = false
         addView(deck)
         deck.listener = this
@@ -263,6 +263,8 @@ class DeckStage(context: Context, val deck: KeyboardDeck, private val palette: P
 
     /** Guarda varios ajustes y coloca una sola vez, aunque quien los vigila avise de cada uno. */
     private fun save(change: Settings.() -> Unit) {
+        // Las teclas se van de debajo del otro dedo: su letra se escribe ya, o quieto parecería que desliza.
+        deck.keys.flush()
         saving = true
         settings.change()
         saving = false
@@ -295,6 +297,7 @@ class DeckStage(context: Context, val deck: KeyboardDeck, private val palette: P
     private var grabbed: Grab? = null
 
     private fun grab() {
+        deck.keys.flush()
         slide?.end()
         buzz()
         // El alto de verdad, por si no cabía todo el pedido.
@@ -435,7 +438,6 @@ class DeckStage(context: Context, val deck: KeyboardDeck, private val palette: P
     private companion object {
         const val SLIDE_MS = 220L
         const val DOCK_PUSH = 8f
-        val EASE = PathInterpolator(0.2f, 0f, 0f, 1f)
         val ALL = setOf(Edge.TOP, Edge.BOTTOM, Edge.LEFT, Edge.RIGHT)
     }
 }

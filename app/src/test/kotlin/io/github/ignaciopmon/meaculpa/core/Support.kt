@@ -34,6 +34,9 @@ class FakeField(var text: String = "", var cursor: Int = text.length) : TextTarg
     var composeStart = -1
     var composeEnd = -1
     var actions = 0
+    /** Las veces que se ha mantenido pulsada Intro. */
+    var holds = 0
+    var onAction = {}
     var multiline = true
     var selectionEnd = -1
 
@@ -67,7 +70,8 @@ class FakeField(var text: String = "", var cursor: Int = text.length) : TextTarg
         selectionEnd = if (length > 0) end else -1
         return true
     }
-    override fun enter(): Boolean { if (multiline) commit("\n") else actions++; return multiline }
+    override fun enter(): Boolean { if (multiline) commit("\n") else { actions++; onAction() }; return multiline }
+    override fun holdEnter(): Boolean { holds++; return false }
     override fun sendBackspace() = Unit
     override fun batch(block: () -> Unit) = block()
 }
@@ -79,6 +83,11 @@ class Session(langs: List<String> = listOf("es"), text: String = "") : InputList
     var geometry = Geometry(LETTERS)
     val blames = ArrayList<Blame>()
     val kept = ArrayList<String>()
+    /** De esas, las que seguro que no son erratas. */
+    val sure = ArrayList<String>()
+    /** Y las que resultaron ser un trozo de otra. */
+    val outgrown = ArrayList<String>()
+    val cased = ArrayList<String>()
     val rejected = HashSet<String>()
     var suggestions = Suggestions.NONE
     val habits = Habits()
@@ -104,11 +113,18 @@ class Session(langs: List<String> = listOf("es"), text: String = "") : InputList
         decoder = newDecoder()
     }
     override fun onWordKept(word: String) { kept += word }
+    override fun onWordKept(word: String, sure: Boolean) { kept += word; if (sure) this.sure += word }
+    override fun onWordOutgrown(word: String) { outgrown += word }
+    override fun onCased(word: String, sure: Boolean) { cased += if (sure) "$word!" else word }
     override fun onGlided(word: String, trail: Trail) { glided += word }
     override fun onWordDone(word: String, before: Before) {
         done += "${before.first} $word"
         if (mix.saw(word)) decoder = newDecoder()
         if (mix.sources().any { it.frequency(word) >= 0 }) habits.saw(word, before)
+    }
+    override fun onWordUndone(word: String, before: Before) {
+        done.removeAt(done.lastIndexOf("${before.first} $word"))
+        if (mix.sources().any { it.frequency(word) >= 0 }) habits.unsaw(word, before)
     }
     override fun onCorrectionRejected(word: String, offered: String) {
         rejected += word.lowercase()

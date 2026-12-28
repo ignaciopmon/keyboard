@@ -52,7 +52,7 @@ private class StrictField(var text: String, var cursor: Int, val recomposes: Boo
 /** Miles de gestos al azar: lo que se ve, lo que se recuerda y lo que debería haber no se separan nunca. */
 class StressTest {
     private val words = ("hola que tal como estas manana tambien rob o ro la casa cosa ala an de d q xq mariag lopez " +
-        "com es wifi dont ñu murci gola nucho pexto").split(' ')
+        "com es wifi dont ñu murci gola nucho pexto que haces donde vives el mi tu se esta").split(' ')
 
     private inner class Rig(val field: StrictField, private val learns: Boolean) : InputListener {
         val model = TouchModel()
@@ -60,6 +60,8 @@ class StressTest {
         val memory = TypingMemory({ LETTERS }, model, LearningStats())
         val mix = LanguageMix(listOf(Expectation(dictionary("es"), context("es"), habits)))
         val rejected = HashSet<String>()
+        /** Lo contado y no descontado: solo se puede descontar lo que se contó. */
+        val counted = HashMap<Pair<String, Before>, Int>()
         var geometry = Geometry(LETTERS)
         var decoder = newDecoder()
         var shown = Suggestions.NONE
@@ -71,7 +73,11 @@ class StressTest {
         override fun onSuggestions(suggestions: Suggestions) { shown = suggestions }
         override fun onLearned(blames: List<Blame>) { learning(); if (blames.isNotEmpty()) { geometry = Geometry(LETTERS, model.fit(LETTERS)); decoder = newDecoder() } }
         override fun onWordKept(word: String) = learning()
-        override fun onWordDone(word: String, before: Before) { learning(); assertTrue(word.isNotEmpty()); habits.saw(word, before) }
+        override fun onWordDone(word: String, before: Before) { learning(); assertTrue(word.isNotEmpty()); habits.saw(word, before); counted.merge(word.lowercase() to before, 1, Int::plus) }
+        override fun onWordUndone(word: String, before: Before) {
+            learning(); habits.unsaw(word, before)
+            assertTrue("«$word» detrás de $before no se había contado", (counted.merge(word.lowercase() to before, -1, Int::plus) ?: 0) >= 0)
+        }
         override fun onCorrectionRejected(word: String, offered: String) { learning(); rejected += word.lowercase(); habits.refused(word, offered); decoder = newDecoder() }
         override fun onCorrectionKept(typed: String, applied: String) { learning(); habits.fixed(typed, applied, false) }
         override fun onGlided(word: String, trail: Trail) { learning(); glided += word }
@@ -312,5 +318,72 @@ class StressTest {
         for (seed in 0L until 3) for (way in 0 until 8) {
             slide(seed, FieldTraits(suggest = way and 1 == 0, correct = false, learn = seed % 3 > 0, spaceAfterPunctuation = false), way and 2 == 0, way and 4 == 0)
         }
+    }
+
+    private val accentless = ("que como si el tu mi esta se cuando donde te de mas solo estas haces vives quieres viene vino paso llego casa yo no lo " +
+        "y a aqui hola tal dia manana tambien hermano sabes tienes llamas eres soy he publico termino creo dijo quien cual cuanto por para es voy").split(' ')
+
+    /**
+     * Palabras enteras y sin erratas, escritas sin tildes: lo único que puede cambiar el teclado es alguna tilde.
+     * Ni letras, ni espacios, ni el sitio del cursor, que al volver a las de delante se borra y se escribe de nuevo.
+     */
+    private fun accents(seed: Long, langs: List<String>, learns: Boolean) {
+        val r = Random(seed)
+        val s = Session(langs)
+        val traits = FieldTraits(learn = learns, spaceAfterPunctuation = false)
+        s.logic.start(traits, 0)
+        val field = s.field
+        var text = ""
+        var at = 0
+        fun composing() = if (field.composeStart >= 0) field.text.substring(field.composeStart, field.composeEnd) else ""
+        fun put(new: String) { text = text.replaceRange(at, at, new); at += new.length }
+        fun check(what: String) {
+            val where = "semilla $seed, tras $what"
+            assertEquals(where, Letters.bare(text).lowercase(), Letters.bare(field.text).lowercase())
+            assertEquals(where, at, field.cursor)
+            assertEquals("cursor recordado, $where", at, s.memory.absoluteCursor)
+        }
+        fun back() {
+            s.logic.backspace()
+            if (at > 0) { val n = Graphemes.last(text.substring(0, at)); text = text.removeRange(at - n, at); at -= n }
+            check("borrar")
+        }
+        fun word() { for (c in accentless[r.nextInt(accentless.size)]) { s.type("$c"); put("$c"); check("«$c»") } }
+        repeat(60) {
+            when (r.nextInt(20)) {
+                in 0..12 -> {
+                    if (composing().isEmpty()) word()
+                    // A medio borrar ya no es una palabra, y cerrarla sería pedir que la corrija.
+                    if (Letters.fold(composing()) !in accentless) return@repeat back()
+                    val sign = if (r.nextInt(3) > 0) " " else listOf(".", ",", "?", "!", ")", "…", "¿", "«", "-", "'", "@", "/", "3", "😀", "👨‍👩‍👧", "\n")[r.nextInt(16)]
+                    s.clock += 1000
+                    when (sign) { "\n" -> s.logic.enter(); " " -> s.type(sign); else -> s.logic.type(sign, null, s.clock) }
+                    put(sign); check("«$sign»")
+                }
+                in 13..15 -> repeat(1 + r.nextInt(7)) { back() }
+                in 16..17 -> {
+                    // Nunca en medio de un emoji: de ahí no se sale borrando uno entero.
+                    val free = (0..text.length).filter { i -> i == 0 || i == text.length || listOf(text[i - 1], text[i]).none { it.isSurrogate() || it == '\u200d' } }
+                    at = free[r.nextInt(free.size)]
+                    field.cursor = at; field.composeStart = -1
+                    s.logic.cursorMoved(at, false); check("mover a $at")
+                }
+                18 -> {
+                    val offered = (s.suggestions.words + s.suggestions.typed).filter { it.isNotEmpty() && Letters.bare(it).equals(Letters.bare(composing()), true) }
+                    if (offered.isEmpty()) return@repeat
+                    val pick = offered[r.nextInt(offered.size)]
+                    val size = field.text.length - composing().length + pick.length
+                    s.logic.pick(pick)
+                    // El espacio lo pone según lo que haya detrás; lo que venga ahora es otra palabra, que no se lo come.
+                    if (field.text.length > size) put(" ")
+                    check("elegir $pick"); if (field.text.length > size) word()
+                }
+                else -> { s.logic.finish(); s.logic.start(traits, at); check("volver al campo") }
+            }
+        }
+    }
+
+    @Test fun `poniendo tildes no cambia ni una letra`() {
+        for (seed in 0L until 80) accents(seed, if (seed % 4 == 3L) listOf("es", "en") else listOf("es"), learns = seed % 5 != 0L)
     }
 }

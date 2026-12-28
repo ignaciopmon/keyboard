@@ -78,11 +78,11 @@ object Palettes {
     @RequiresApi(Build.VERSION_CODES.UPSIDE_DOWN_CAKE)
     private fun roles(context: Context, dark: Boolean): Palette {
         fun c(@ColorRes light: Int, @ColorRes night: Int) = context.getColor(if (dark) night else light)
-        val key = c(android.R.color.system_surface_container_lowest_light, android.R.color.system_surface_container_highest_dark)
+        val key = c(android.R.color.system_surface_container_lowest_light, android.R.color.system_surface_bright_dark)
         val text = c(android.R.color.system_on_surface_light, android.R.color.system_on_surface_dark)
         return Palette(
             dark = dark,
-            background = c(android.R.color.system_surface_container_light, android.R.color.system_surface_container_low_dark),
+            background = c(android.R.color.system_surface_container_light, android.R.color.system_surface_container_dark),
             key = key,
             keyPressed = mix(key, text, 0.16f),
             special = c(android.R.color.system_secondary_container_light, android.R.color.system_secondary_container_dark),
@@ -103,11 +103,11 @@ object Palettes {
     @RequiresApi(Build.VERSION_CODES.S)
     private fun tones(context: Context, dark: Boolean): Palette {
         fun c(@ColorRes id: Int) = context.getColor(id)
-        val key = if (dark) mix(c(android.R.color.system_neutral1_800), c(android.R.color.system_neutral1_700), 0.2f) else c(android.R.color.system_neutral1_0)
+        val key = if (dark) mix(c(android.R.color.system_neutral1_800), c(android.R.color.system_neutral1_700), 0.4f) else c(android.R.color.system_neutral1_0)
         val text = c(if (dark) android.R.color.system_neutral1_100 else android.R.color.system_neutral1_900)
         return if (dark) Palette(
             dark = true,
-            background = c(android.R.color.system_neutral1_900), key = key, keyPressed = mix(key, text, 0.16f),
+            background = mix(c(android.R.color.system_neutral1_900), c(android.R.color.system_neutral1_800), 0.2f), key = key, keyPressed = mix(key, text, 0.16f),
             special = c(android.R.color.system_accent2_700), onSpecial = c(android.R.color.system_accent2_100),
             text = text, muted = c(android.R.color.system_neutral2_200),
             accent = c(android.R.color.system_accent1_200), onAccent = c(android.R.color.system_accent1_800),

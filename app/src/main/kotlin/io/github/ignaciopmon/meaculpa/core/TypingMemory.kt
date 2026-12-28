@@ -112,6 +112,8 @@ class TypingMemory(
     /** Las [length] letras anteriores al cursor pasan a ser [text] (autocorrección o sugerencia). */
     fun replaced(length: Int, text: String) {
         val n = minOf(length, cursor)
+        // Las que no se recordaban están antes de [base]: ahora sí se saben.
+        base = maxOf(0, base - (length - n))
         val old = ArrayList(slots.subList(cursor - n, cursor))
         slots.subList(cursor - n, cursor).clear()
         cursor -= n
