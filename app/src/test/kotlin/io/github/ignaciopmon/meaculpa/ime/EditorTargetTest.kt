@@ -82,6 +82,9 @@ class EditorTargetTest {
             }
         }
 
+        /** Algo que no es una tecla, pero que también le da tiempo a la app a avisar. */
+        fun step() { keys++; deliver() }
+
         fun tapAt(position: Int) { Selection.setSelection(text, position); report(); deliver(all = true) }
 
         override fun onSuggestions(suggestions: Suggestions) = Unit
@@ -101,6 +104,28 @@ class EditorTargetTest {
         repeat(3000) { n ->
             val sequence = String(CharArray(14) { "aabe  <<,"[random.nextInt(9)] })
             for (lag in 0..3) assertEquals("«$sequence» con retraso $lag ($n)", plain(sequence), App(lag).type(sequence).text.toString())
+        }
+    }
+
+    @Test fun `seleccionar palabras con los avisos atrasados`() {
+        val random = Random(5)
+        repeat(1000) { n ->
+            val text = List(2 + random.nextInt(4)) { listOf("ab", "ba", "a")[random.nextInt(3)] }.joinToString(" ")
+            for (lag in 0..3) {
+                val app = App(lag).type(text)
+                app.logic.backspace(); app.deliver()
+                val steps = List(1 + random.nextInt(5)) { random.nextInt(4) }
+                for (words in steps) { app.logic.sweep(words); app.step() }
+                app.logic.sweepDone(); app.step()
+                val kept = text.split(" ").dropLast(steps.last()).joinToString(" ")
+                val left = if (steps.last() > 0 && kept.isNotEmpty()) "$kept " else kept
+                assertEquals("«$text» $steps con retraso $lag ($n)", left, app.text.toString())
+                app.type("ab")
+                assertEquals("«$text» $steps con retraso $lag ($n)", left + "ab", app.text.toString())
+                app.deliver(all = true)
+                app.type("a")
+                assertEquals("«$text» $steps con retraso $lag ($n)", left + "aba", app.text.toString())
+            }
         }
     }
 

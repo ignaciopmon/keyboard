@@ -77,6 +77,10 @@
     <string name="opt_suggest">Mostrar sugerencias</string>
     <string name="opt_predict">Adivinar la palabra siguiente</string>
     <string name="opt_predict_text">Según lo que llevas escrito y lo que sueles poner detrás.</string>
+    <string name="opt_glide">Escribir deslizando</string>
+    <string name="opt_glide_text">Pasa el dedo de letra en letra sin levantarlo. Desde borrar hacia la izquierda, quita palabras enteras.</string>
+    <string name="opt_glide_trail">Dibujar el trazo</string>
+    <string name="opt_glide_trail_text">Enseña por dónde va el dedo mientras deslizas.</string>
     <string name="opt_confess">Pedir perdón</string>
     <string name="opt_confess_text">Avisa cuando aprende de una errata.</string>
     <string name="section_languages">Idiomas</string>

@@ -22,6 +22,9 @@ class EditorTarget(
     private var selectionEnd = -1
     private var composeStart = -1
     private val expected = ArrayDeque<Int>()
+    /** Principios de lo que se ha ido seleccionando hacia atrás desde [sweptEnd] y aún no ha avisado Android. */
+    private val swept = ArrayDeque<Int>()
+    private var sweptEnd = -1
 
     val position get() = cursor
 
@@ -36,6 +39,7 @@ class EditorTarget(
         selectionEnd = info.initialSelEnd
         composeStart = -1
         expected.clear()
+        swept.clear()
     }
 
     /** Devuelve true si el cursor lo ha movido otro. */
@@ -49,10 +53,14 @@ class EditorTarget(
                 return false
             }
             if (start == cursor && selectionEnd == cursor) return false
+        } else if (end == sweptEnd && start in swept) {
+            while (swept.removeFirst() != start) Unit
+            return false
         } else if (start == cursor && end == selectionEnd) {
             return false
         }
         expected.clear()
+        swept.clear()
         cursor = start
         selectionEnd = end
         composeStart = -1
@@ -60,10 +68,12 @@ class EditorTarget(
     }
 
     private fun moved(to: Int) {
+        // Con algo seleccionado de por medio, Android avisa otra vez aunque se vuelva al mismo sitio.
+        val again = hasSelection()
         cursor = if (to < 0) -1 else to
         selectionEnd = cursor
         if (cursor < 0) return
-        if (expected.lastOrNull() != cursor) expected += cursor
+        if (again || expected.lastOrNull() != cursor) expected += cursor
         if (expected.size > 24) expected.removeFirst()
     }
 
@@ -103,6 +113,22 @@ class EditorTarget(
     override fun textBefore(length: Int): String = connection()?.getTextBeforeCursor(length, 0)?.toString().orEmpty()
     override fun textAfter(length: Int): String = connection()?.getTextAfterCursor(length, 0)?.toString().orEmpty()
     override fun hasSelection() = cursor != selectionEnd
+
+    override fun select(length: Int): Boolean {
+        val end = maxOf(cursor, selectionEnd)
+        if (cursor < 0 || end < length || connection()?.setSelection(end - length, end) != true) return false
+        composeStart = -1
+        if (length == 0) {
+            moved(end)
+            return true
+        }
+        cursor = end - length
+        selectionEnd = end
+        if (sweptEnd != end) swept.clear()
+        sweptEnd = end
+        swept += cursor
+        return true
+    }
 
     override fun wantsCapital(): Boolean {
         val type = info?.inputType ?: return false

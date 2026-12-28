@@ -103,6 +103,23 @@ class AppUiTest {
         assertTrue(brain.portrait.model.stats.isEmpty())
     }
 
+    @Test fun `deslizar se enciende y se apaga en los ajustes`() {
+        val settings = Brain.get(RuntimeEnvironment.getApplication()).settings
+        val main = Robolectric.buildActivity(MainActivity::class.java).setup().get()
+        val texts = main.texts()
+        assertTrue(texts.toString(), texts.containsAll(listOf("Escribir deslizando", "Dibujar el trazo")))
+        fun press(title: String) {
+            val row = generateSequence<View>(views(main.window.decorView).filterIsInstance<TextView>().first { it.text.toString() == title }) { it.parent as? View }
+                .first { it.isClickable }
+            row.performClick(); pass(50)
+        }
+        assertTrue(settings.glide && settings.glideTrail)
+        press("Escribir deslizando"); press("Dibujar el trazo")
+        assertTrue(!settings.glide && !settings.glideTrail)
+        press("Escribir deslizando"); press("Dibujar el trazo")
+        assertTrue(settings.glide && settings.glideTrail)
+    }
+
     @Test fun `el aviso de lejos se borra al acertar`() {
         val activity = Robolectric.buildActivity(TrainingActivity::class.java).setup().get()
         pass(100)

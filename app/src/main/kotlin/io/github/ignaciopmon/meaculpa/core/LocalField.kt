@@ -94,6 +94,7 @@ class Route(var to: TextTarget) : TextTarget {
     override fun textBefore(length: Int) = to.textBefore(length)
     override fun textAfter(length: Int) = to.textAfter(length)
     override fun hasSelection() = to.hasSelection()
+    override fun select(length: Int) = to.select(length)
     override fun wantsCapital() = to.wantsCapital()
     override fun enter() = to.enter()
     override fun sendBackspace() = to.sendBackspace()

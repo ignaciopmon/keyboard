@@ -12,6 +12,8 @@ interface TextTarget {
     fun textBefore(length: Int): String
     fun textAfter(length: Int): String
     fun hasSelection(): Boolean
+    /** Selecciona las [length] letras anteriores al cursor, que se queda detrás; false si el campo no sabe enseñarlo. */
+    fun select(length: Int): Boolean = false
     /** ¿Toca mayúscula en el cursor? */
     fun wantsCapital(): Boolean
     /** Pulsa Intro o la acción del campo (enviar, buscar…). */
@@ -27,6 +29,7 @@ class FieldTraits(
     val learn: Boolean = true,
     val spaceAfterPunctuation: Boolean = true,
     val predict: Boolean = true,
+    val glide: Boolean = true,
 )
 
 interface InputListener {
@@ -43,6 +46,8 @@ interface InputListener {
     fun onCorrectionKept(typed: String, applied: String) = Unit
     /** Lo tecleado como [typed] era [meant]; con [sure], lo ha cambiado a mano una vez terminada la palabra. */
     fun onFixed(typed: String, meant: String, sure: Boolean) = Unit
+    /** Ha dado por buena [word] para el trazo [trail]. */
+    fun onGlided(word: String, trail: Trail) = Unit
 }
 
 /** Traduce pulsaciones en texto: palabra en curso, autocorrección, espacios y borrado. */
@@ -88,6 +93,10 @@ class InputLogic(
     /** Lo más largo que llegó a ser la palabra en curso antes de borrar. */
     private var draft = ""
 
+    /** De dónde ha salido la palabra en curso si no se ha tecleado; con [space], el espacio de delante también es suyo. */
+    private class Stroke(val trail: Trail, var others: List<String>, val space: Boolean)
+    private var stroke: Stroke? = null
+
     fun start(traits: FieldTraits, cursor: Int) {
         this.traits = traits
         // Al girar el móvil el campo sigue siendo el mismo, con su palabra a medias: si no se da
@@ -100,6 +109,7 @@ class InputLogic(
 
     fun finish() {
         if (composing.isNotEmpty() || dictating) target.finishComposing()
+        keepStroke()
         confirm()
         learn()
         forget()
@@ -107,7 +117,10 @@ class InputLogic(
     }
 
     /** La app ha reiniciado el campo sin despedirse: se aprende de lo que hubiera. */
-    fun abandon() = learn()
+    fun abandon() {
+        keepStroke()
+        learn()
+    }
 
     private fun forget() {
         composing.setLength(0)
@@ -123,6 +136,9 @@ class InputLogic(
         last = null
         draft = ""
         flowing = false
+        stroke = null
+        erased = null
+        swept = null
     }
 
     /** Se ha borrado lo aprendido: los toques recientes ya no deben enseñar nada. */
@@ -150,6 +166,14 @@ class InputLogic(
             refresh()
             return
         }
+        if (stroke != null && loose(text)) {
+            target.batch {
+                target.finishComposing()
+                keepStroke()
+                put(" ", null)
+            }
+            look(target.textBefore(CONTEXT))
+        }
         val inWord = composing.isNotEmpty()
         if (c != null && (Letters.isWordChar(c) || c == '\'' && inWord)) letter(c, tap) else separator(text, tap, now)
         refresh()
@@ -157,6 +181,11 @@ class InputLogic(
 
     private fun letter(c: Char, tap: Tap?) {
         flowing = true
+        if (stroke != null) {
+            // Un apóstrofo sigue la palabra deslizada ("don" + "'t"), que pasa a ser una tecleada más.
+            stroke = null
+            decoder()?.look(before)
+        }
         // Al empezar palabra nueva, la anterior se da por buena.
         if (composing.isEmpty()) learn()
         lastCorrection = null
@@ -257,6 +286,13 @@ class InputLogic(
         // Solo se corrige al terminar de verdad la palabra: "wifi2" o "yo@" se dejan como están.
         val ends = separator == " " || separator in CLOSING || separator == "…"
         confirm()
+        if (stroke != null) {
+            // No hay toques dudosos que corregir ni puede ser media palabra: vale tal cual.
+            target.finishComposing()
+            lastCorrection = null
+            last = null
+            return keepStroke()
+        }
         val rejected = undone?.takeIf { it.typed == typed }
         val piece = Piece(typed, typed, memory.tapsBefore(typed.length), before, suggestions.score)
         if (ends && rejected == null && joinLast(piece, separator)) return
@@ -374,7 +410,9 @@ class InputLogic(
 
     /** Texto que no sale de las teclas: algo pegado, un emoji del panel… No enseña nada de los toques. */
     fun insert(text: String) {
+        val apart = stroke != null && loose(text)
         settleHere()
+        if (apart) put(" ", null)
         put(text, null)
         refresh()
     }
@@ -419,9 +457,158 @@ class InputLogic(
     /** Cierra lo que haya a medias sin tocarlo. */
     private fun settleHere() {
         if (composing.isNotEmpty()) target.finishComposing()
+        keepStroke()
         learn()
         forget()
         if (target.hasSelection()) memory.reset(memory.absoluteCursor)
+    }
+
+    // --- Escribir deslizando ---------------------------------------------------------------------
+
+    /** Empieza un trazo: se mira lo que habrá delante de la palabra que salga, para leerlo con eso en cuenta. */
+    fun aim() {
+        val word = composing.toString()
+        val fix = suggestions.takeIf { it.typed == word && stroke == null }?.correction ?: word
+        decoder()?.look(Before.of(target.textBefore(CONTEXT).dropLast(word.length) + fix))
+    }
+
+    /** El trazo no ha dado en nada: todo sigue como estaba. */
+    fun aimless() {
+        decoder()?.look(before)
+        refresh()
+    }
+
+    /**
+     * [trail] se ha leído como [words], la más probable primero. Se escribe esa y queda en curso, entera:
+     * se puede cambiar por otra de la tira o borrar de una vez. Con [capital] va con mayúscula; con
+     * [lock], toda en mayúsculas.
+     */
+    fun glide(words: List<String>, trail: Trail, capital: Boolean, lock: Boolean, now: Long) {
+        target.batch {
+            if (target.hasSelection()) {
+                learn()
+                memory.reset(memory.absoluteCursor)
+            }
+            // Los toques que se acaban de borrar no buscaban esta palabra: un trazo no enseña nada de los toques.
+            memory.moveTo(memory.absoluteCursor)
+            var space = false
+            if (composing.isNotEmpty()) {
+                if (stroke != null) {
+                    target.finishComposing()
+                    keepStroke()
+                } else {
+                    // La palabra a medias se cierra como con un espacio. Si solo se había vuelto a abrir, ya
+                    // se aprendió de ella al escribirla.
+                    if (composing.toString() == reopened) { target.finishComposing(); composing.setLength(0) }
+                    if (composing.isNotEmpty()) separator(" ", null, now) else put(" ", null)
+                    space = true
+                }
+            }
+            learn()
+            forget()
+            flowing = true
+            if (!space && apart()) {
+                put(" ", null)
+                space = true
+            }
+            look(target.textBefore(CONTEXT))
+            glued = isGlue(target.textBefore(2))
+            // Detrás del espacio de un punto toca mayúscula, y hasta ahora no lo sabía nadie.
+            val first = capital || space && target.wantsCapital()
+            var shown = words.map { Letters.matchCase(it, if (lock) "XX" else if (first) "X" else "x") }
+            target.compose(shown[0])
+            if (first && !lock && target.wantsCapital()) {
+                // Mayúscula también detrás de una letra: el campo lo quiere todo en mayúsculas.
+                shown = shown.map(String::uppercase)
+                target.compose(shown[0])
+            }
+            composing.append(shown[0])
+            shown[0].forEach { memory.typed(it, null) }
+            stroke = Stroke(trail, shown.drop(1).distinct() - shown[0], space)
+        }
+        refresh()
+    }
+
+    /** ¿Hay que separar de lo que hay escrito una palabra que llega entera? */
+    private fun apart(): Boolean {
+        val before = target.textBefore(CONTEXT)
+        val c = before.lastOrNull() ?: return false
+        return !c.isWhitespace() && if (c == '"') before.count { it == '"' } % 2 == 0 else c !in OPENING
+    }
+
+    /** ¿Va [text] separado de la palabra de delante? Un signo de cierre, un guion o una arroba, no. */
+    private fun loose(text: String): Boolean {
+        val c = text.singleOrNull() ?: return !text[0].isWhitespace() && text[0] !in CLOSING
+        return Character.isLetterOrDigit(c) || c in "([{¿¡«“‘#" || c == '"' && target.textBefore(CONTEXT).count { it == '"' } % 2 == 0
+    }
+
+    /** La palabra deslizada se da por buena: ya está escrita, y enseña cómo se traza. */
+    private fun keepStroke() {
+        val kept = stroke ?: return
+        val word = composing.toString()
+        stroke = null
+        composing.setLength(0)
+        if (traits.learn && !glued) {
+            listener.onGlided(word, kept.trail)
+            done(word)
+        }
+        glued = false
+    }
+
+    /** [word] ya no se propone. */
+    fun hide(word: String) {
+        stroke?.let { s -> s.others = s.others.filter { !it.equals(word, true) } }
+        refresh()
+    }
+
+    // --- Borrar palabras deslizando ----------------------------------------------------------------
+
+    /** Lo que ha quitado el último borrado: cuánto sobra ahora y qué falta para volver a como estaba. */
+    private var erased: Pair<Int, String>? = null
+    /** El texto de delante del cursor mientras se van cogiendo palabras, y cuánto hay cogido. */
+    private var swept: String? = null
+    private var sweptLength = 0
+
+    /**
+     * El dedo se ha ido desde borrar hacia la izquierda: coge las últimas [words] palabras, que se borran
+     * con [sweepDone]. Al bajar ya había borrado algo, que vuelve: puede que al final no quiera borrar nada.
+     */
+    fun sweep(words: Int) = target.batch {
+        val before = swept ?: run {
+            val (extra, missing) = erased ?: (0 to "")
+            target.finishComposing()
+            pending = null
+            composing.setLength(0)
+            forget()
+            if (extra > 0) target.deleteBefore(extra)
+            if (missing.isNotEmpty()) target.commit(missing)
+            memory.reset(memory.absoluteCursor - extra + missing.length)
+            sweptLength = 0
+            publish(Suggestions.NONE)
+            target.textBefore(SWEEP).also { swept = it }
+        }
+        var start = before.length
+        repeat(words) {
+            while (start > 0 && before[start - 1].isWhitespace()) start--
+            while (start > 0 && !before[start - 1].isWhitespace()) start--
+        }
+        val length = before.length - start
+        if (length != sweptLength && !target.select(length)) {
+            // Un campo que no enseña selecciones: se quitan ya, y vuelven si el dedo vuelve.
+            if (length > sweptLength) target.deleteBefore(length - sweptLength)
+            else target.commit(before.substring(before.length - sweptLength, start))
+        }
+        sweptLength = length
+    }
+
+    /** Se levanta el dedo: lo cogido se borra. */
+    fun sweepDone() {
+        if (swept == null) return
+        if (target.hasSelection()) target.commit("")
+        memory.reset(memory.absoluteCursor - sweptLength)
+        forget()
+        resume()
+        refresh()
     }
 
     fun pick(word: String) {
@@ -441,11 +628,18 @@ class InputLogic(
             target.commit(word)
             if (word != typed) memory.replaced(typed.length, word)
             confirm()
+            val drawn = stroke
+            stroke = null
             if (traits.learn && !glued) {
-                if (word == typed && (typed != protectedWord || undone != null)) listener.onWordKept(word)
-                val old = reopened ?: typed
-                // Elegir "porque" al teclear "xq" enseña una abreviatura; completar "hol" → "hola", no.
-                if (!word.startsWith(old, true)) listener.onFixed(old, word, sure = true)
+                if (drawn != null) {
+                    // Leer mal un trazo no es una falta de quien escribe.
+                    listener.onGlided(word, drawn.trail)
+                } else {
+                    if (word == typed && (typed != protectedWord || undone != null)) listener.onWordKept(word)
+                    val old = reopened ?: typed
+                    // Elegir "porque" al teclear "xq" enseña una abreviatura; completar "hol" → "hola", no.
+                    if (!word.startsWith(old, true)) listener.onFixed(old, word, sure = true)
+                }
                 done(word)
             }
             flowing = true
@@ -472,37 +666,61 @@ class InputLogic(
         flowing = false
         val fixed = lastCorrection
         lastCorrection = null
+        erased = null
         when {
+            stroke != null -> dropStroke()
             target.hasSelection() -> {
                 learn()
                 forget()
                 target.commit("")
                 memory.reset(memory.absoluteCursor)
             }
-            fixed != null && target.textBefore(fixed.applied.length + fixed.separator.length) == fixed.applied + fixed.separator ->
+            fixed != null && target.textBefore(fixed.applied.length + fixed.separator.length) == fixed.applied + fixed.separator -> {
                 undo(fixed)
+                erased = fixed.typed.length + (if (' ' in fixed.typed) fixed.separator.length else 0) to fixed.applied + fixed.separator
+            }
             composing.isNotEmpty() -> {
                 if (composing.length > draft.length) draft = composing.toString()
+                erased = 0 to composing.takeLast(1).toString()
                 composing.setLength(composing.length - 1)
                 if (composing.isEmpty()) target.commit("") else target.compose(composing.toString())
                 memory.erased(1)
             }
             else -> {
-                val n = Graphemes.last(target.textBefore(32))
+                val text = target.textBefore(32)
+                val n = Graphemes.last(text)
                 if (n == 0) {
                     target.sendBackspace()
                 } else {
                     target.deleteBefore(n)
                     memory.erased(n)
                     if (!repeating) resume()
+                    erased = 0 to text.takeLast(n)
                 }
             }
         }
         refresh()
     }
 
+    /** Una palabra deslizada se va como vino: entera y con el espacio que trajo. */
+    private fun dropStroke() {
+        val space = stroke!!.space
+        val word = composing.toString()
+        stroke = null
+        glued = false
+        composing.setLength(0)
+        target.batch {
+            target.commit("")
+            if (space) target.deleteBefore(1)
+        }
+        memory.erased(word.length + if (space) 1 else 0, forget = true)
+        resume()
+        erased = 0 to (if (space) " " else "") + word
+    }
+
     /** Borra la última palabra entera (al mantener pulsado). */
     fun deleteWord() {
+        if (stroke != null) return backspace(true)
         if (composing.isNotEmpty()) {
             target.finishComposing()
             composing.setLength(0)
@@ -544,6 +762,7 @@ class InputLogic(
     fun enter() {
         if (composing.isNotEmpty()) {
             target.finishComposing()
+            keepStroke()
             composing.setLength(0)
         }
         learn()
@@ -580,8 +799,14 @@ class InputLogic(
     fun refresh() {
         val word = composing.toString()
         val decoder = if (traits.suggest) decoder() else null
+        val drawn = stroke
         publish(
             when {
+                drawn != null -> {
+                    // Lo que se toque a continuación ya será de la palabra siguiente.
+                    decoder?.look(Before(word.lowercase(), before.first))
+                    Suggestions(word, drawn.others, null, decoder?.predict()?.odds)
+                }
                 decoder == null -> Suggestions.NONE
                 word.isNotEmpty() -> decoder.suggest(word, memory.tapsBefore(word.length), before)
                 else -> {
@@ -614,6 +839,8 @@ class InputLogic(
 
     companion object {
         private const val CONTEXT = 64
+        /** Hasta dónde se puede llegar borrando palabras de una pasada. */
+        private const val SWEEP = 400
         private const val CLOSING = ".,;:!?)"
         private const val OPENING = "([{¿¡«“‘\"'/@#-_"
         private const val DOUBLE_SPACE_MS = 700L

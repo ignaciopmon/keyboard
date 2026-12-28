@@ -28,6 +28,8 @@ class Snapshot(val taps: Int, val model: TouchModel)
 /** Lo aprendido con el móvil en una orientación: los pulgares no caen igual en vertical que en horizontal. */
 class Profile(val name: String) {
     val model = TouchModel()
+    /** Por dónde pasa el dedo al escribir deslizando: no cae igual que al tocar. */
+    val strokes = TouchModel()
     /** Tamaño en dp de las teclas con el que está medido el modelo; 0 si aún no se sabe. */
     var keyWidth = 0f
         private set
@@ -52,6 +54,7 @@ class Profile(val name: String) {
         val fy = if (keyHeight > 0) height / keyHeight.toDouble() else 1.0
         if (fx != 1.0 || fy != 1.0) {
             model.resize(fx, fy)
+            strokes.resize(fx, fy)
             for (s in history) s.model.resize(fx, fy)
         }
         keyWidth = width
@@ -63,7 +66,7 @@ class Profile(val name: String) {
     internal fun measured(width: Float, height: Float) { keyWidth = width; keyHeight = height }
 
     fun clear() {
-        model.clear(); stats.clear(); history.clear()
+        model.clear(); strokes.clear(); stats.clear(); history.clear()
     }
 
     fun remember() {
@@ -338,10 +341,15 @@ class Brain private constructor(private val context: Context) {
 
     fun learned(profile: Profile) {
         profile.remember()
+        traced(profile)
+        changed()
+    }
+
+    /** Han cambiado los trazos de [profile], que no tienen que ver con sus toques. */
+    fun traced(profile: Profile) {
         profile.dirty = true
         main.removeCallbacks(save)
         main.postDelayed(save, 1500)
-        changed()
     }
 
     private val save = Runnable { saveNow() }
@@ -426,6 +434,7 @@ internal object Codec {
         put("keyWidth", profile.keyWidth.toDouble())
         put("keyHeight", profile.keyHeight.toDouble())
         put("keys", encode(profile.model))
+        put("strokes", encode(profile.strokes))
         put("taps", profile.stats.taps)
         put("blames", profile.stats.blames)
         put("rescued", profile.stats.rescued)
@@ -437,6 +446,7 @@ internal object Codec {
 
     fun decode(json: JSONObject, profile: Profile) {
         decode(json.getJSONObject("keys"), profile.model)
+        json.optJSONObject("strokes")?.let { decode(it, profile.strokes) }
         profile.measured(json.optDouble("keyWidth", 0.0).toFloat(), json.optDouble("keyHeight", 0.0).toFloat())
         profile.stats.taps = json.getInt("taps")
         profile.stats.blames = json.getInt("blames")
