@@ -316,9 +316,9 @@ class Brain private constructor(private val context: Context) {
     /** Palabras que no están en ningún diccionario y ya son tuyas. */
     fun ownWords(): List<String> = personalWords.filterValues { it >= KEEP_AFTER }.keys.sortedBy { it.lowercase() }
 
-    /** Lo que se cambia solo de tanto corregirlo a mano: lo tecleado y lo que se quería. */
+    /** Lo que se cambia sin preguntar, con la misma regla que al escribir. */
     fun ownFixes(): List<Pair<String, String>> =
-        habits.fixes.keys.mapNotNull { from -> habits.fix(from, knows(from))?.let { from to it } }.sortedBy { it.first }
+        (habits.fixes.keys - rejected).mapNotNull { from -> habits.fix(from, knows(from))?.let { from to it } }.sortedBy { it.first }
 
     fun forgetFix(typed: String) {
         habits.forgetFix(typed)
