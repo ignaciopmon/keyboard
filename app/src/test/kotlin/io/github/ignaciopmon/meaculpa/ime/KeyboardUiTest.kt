@@ -132,10 +132,10 @@ class KeyboardUiTest : KeyboardController.Host {
                 press(p)
             }
         }
-        type("hol")
+        type("murcielago")
         pass(600)
         picture("moldeado")
-        build(Theme.DARK); type("hol"); pass(600); picture("moldeado-oscuro")
+        build(Theme.DARK); type("tambien"); pass(600); picture("moldeado-oscuro")
         assertTrue(brain.portrait.stats.taps > 150)
         assertTrue(brain.portrait.history.isNotEmpty())
         val copy = Profile("copia")

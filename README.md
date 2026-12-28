@@ -4,6 +4,8 @@ Un teclado para Android que se echa la culpa de tus erratas. Aprende dónde caen
 
 La idea es de [TAI (@ta1yo1022)](https://x.com/ta1yo1022/status/2137180338984272371); el código es propio y está escrito desde cero.
 
+![El teclado con las teclas moldeadas y, a la derecha, pidiendo perdón por una errata](docs/teclado.png)
+
 ## Cómo funciona
 
 **Las letras no se mueven; las teclas, sí.** Si la letra siguiera al dedo, tú seguirías a la letra y el teclado se iría desplazando sin fin. Por eso solo cambia la forma de cada tecla alrededor de su letra. Lo que se ve es exactamente lo que se pulsa.
@@ -17,6 +19,8 @@ La idea es de [TAI (@ta1yo1022)](https://x.com/ta1yo1022/status/2137180338984272
 Si el toque cayó lejos de la letra nueva, no lo cuenta: cambiaste de idea, o escribiste «v» por «b».
 
 **También corrige mejor.** Las sugerencias comparan tus toques con *tu* forma de pulsar cada letra, no con el centro de la tecla.
+
+![El mapa de los pulgares y el entrenamiento](docs/app.png)
 
 ## Privacidad
 
