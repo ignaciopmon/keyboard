@@ -60,10 +60,11 @@ class Session(langs: List<String> = listOf("es"), text: String = "") : InputList
     var geometry = Geometry(LETTERS)
     val blames = ArrayList<Blame>()
     val kept = ArrayList<String>()
+    val rejected = HashSet<String>()
     var suggestions = Suggestions.NONE
     private val sources = langs.map { Source(dictionary(it)) }
     val memory = TypingMemory({ LETTERS }, model, stats)
-    val logic = InputLogic(field, memory, this) { Decoder(geometry, sources) }
+    val logic = InputLogic(field, memory, this) { Decoder(geometry, sources, rejected) }
     var clock = 0L
 
     init { logic.start(FieldTraits(), field.cursor) }
@@ -74,6 +75,7 @@ class Session(langs: List<String> = listOf("es"), text: String = "") : InputList
         geometry = Geometry(LETTERS, model.fit(LETTERS))
     }
     override fun onWordKept(word: String) { kept += word }
+    override fun onCorrectionRejected(word: String) { rejected += word.lowercase() }
 
     fun press(x: Float, y: Float) {
         clock += 1000

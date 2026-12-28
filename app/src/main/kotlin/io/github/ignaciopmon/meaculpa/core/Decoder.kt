@@ -16,7 +16,12 @@ class Suggestions(val typed: String, val words: List<String>, val correction: St
  * pones el dedo para esas letras ([Geometry.cost]) y lo rara que es la palabra. El
  * resultado es la palabra más probable, no la más parecida.
  */
-class Decoder(private val geometry: Geometry, private val sources: List<Source>) {
+class Decoder(
+    private val geometry: Geometry,
+    private val sources: List<Source>,
+    /** Palabras que el usuario no quiere que se le corrijan. */
+    private val untouchable: Set<String> = emptySet(),
+) {
     private class Beam(val capacity: Int) {
         val node = IntArray(capacity)
         val cost = FloatArray(capacity)
@@ -105,15 +110,15 @@ class Decoder(private val geometry: Geometry, private val sources: List<Source>)
         val literal = typed.indices.sumOf { i -> literalCost(costs[i], typed[i]).toDouble() }.toFloat()
         val best = ranked.firstOrNull { !it.completion }
         val correction = when {
-            best == null -> null
+            best == null || lower in untouchable -> null
             // Una palabra que existe solo se cambia por su versión con tilde o, si algún toque
             // cayó justo en la frontera entre dos teclas, por otra muchísimo más corriente.
             known != null -> best.word.takeIf {
                 val margin = if (Letters.fold(it) == Letters.fold(lower)) ACCENT_MARGIN else KNOWN_MARGIN
                 it.lowercase() != lower && best.score + margin < literal + rarity(known)
             } ?: spelled?.takeIf { it != lower }
-            // Mejor dejar en paz las palabras cortas y desconocidas: suelen ser abreviaturas.
-            typed.length < 3 && Letters.fold(best.word) != Letters.fold(lower) -> null
+            // Mejor dejar en paz las abreviaturas ("ubi", "xq") y los alargamientos ("holaaa").
+            isShorthand(lower, best.word) || isStretched(lower) -> null
             best.score + MARGIN < literal + rarity(unknownFrequency(typed.length)) -> best.word
             else -> null
         }?.let { Letters.matchCase(it, typed) }?.takeIf { it != typed }
@@ -127,6 +132,12 @@ class Decoder(private val geometry: Geometry, private val sources: List<Source>)
         }
         return Suggestions(typed, words.toList(), correction)
     }
+
+    private fun isShorthand(typed: String, word: String) =
+        typed.length < 3 && Letters.fold(word) != Letters.fold(typed) || typed.length == 3 && word.length != 3
+
+    private fun isStretched(typed: String) =
+        (2 until typed.length).any { typed[it] == typed[it - 1] && typed[it] == typed[it - 2] }
 
     private fun literalCost(row: FloatArray, typed: Char): Float {
         val col = column(Letters.base(typed))

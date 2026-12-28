@@ -34,6 +34,8 @@ interface InputListener {
     fun onLearned(blames: List<Blame>)
     /** El usuario ha insistido en una palabra que no está en el diccionario. */
     fun onWordKept(word: String)
+    /** Ha deshecho una corrección y ha dejado [word] como estaba. */
+    fun onCorrectionRejected(word: String)
 }
 
 /** Traduce pulsaciones en texto: palabra en curso, autocorrección, espacios y borrado. */
@@ -52,6 +54,7 @@ class InputLogic(
     private var lastCorrection: Correction? = null
     /** Palabra que el usuario ha rescatado de la autocorrección: no se vuelve a tocar. */
     private var protectedWord: String? = null
+    private var undoneWord: String? = null
     private var autoSpace = false
     private var lastSpaceAt = 0L
 
@@ -76,6 +79,7 @@ class InputLogic(
         composing.setLength(0)
         lastCorrection = null
         protectedWord = null
+        undoneWord = null
         autoSpace = false
         lastSpaceAt = 0
     }
@@ -180,9 +184,13 @@ class InputLogic(
         } else {
             target.finishComposing()
             lastCorrection = null
-            if (traits.learn && typed.length > 1) listener.onWordKept(typed)
+            if (traits.learn && typed.length > 1) {
+                if (typed == undoneWord) listener.onCorrectionRejected(typed)
+                listener.onWordKept(typed)
+            }
         }
         protectedWord = null
+        undoneWord = null
         composing.setLength(0)
     }
 
@@ -265,6 +273,7 @@ class InputLogic(
         target.compose(fixed.typed)
         fixed.typed.forEach { memory.typed(it, null) }
         protectedWord = fixed.typed
+        undoneWord = fixed.typed
     }
 
     fun enter() {

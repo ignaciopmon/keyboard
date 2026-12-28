@@ -90,6 +90,20 @@ class InputLogicTest {
         assertTrue("nucho" in s.kept)
     }
 
+    @Test fun `lo que se deshace una vez no se vuelve a corregir`() {
+        val s = Session()
+        assertEquals("público ", s.type("publico ").field.text)
+        assertEquals("publico el video y publico ", s.type("< el video y publico ").field.text)
+    }
+
+    @Test fun `respeta el lenguaje de los mensajes`() {
+        for (text in listOf(
+            "mandame la ubi" to "mándame la ubi", "holaaa que tal" to "holaaa que tal", "uff que frio" to "uff que frio",
+            "nos vemos en zoom" to "nos vemos en zoom", "ponme un cafe" to "ponme un café", "tqm bb xq si" to "tqm bb xq si",
+            "llego en 5 min" to "llego en 5 min", "pasame el link" to "pásame el link", "ok vale jajajaja" to "ok vale jajajaja",
+        )) assertEquals(text.second + " ", Session().type(text.first + " ").field.text)
+    }
+
     @Test fun `sugerencias y espacio automatico`() {
         val s = Session()
         s.type("murciel")

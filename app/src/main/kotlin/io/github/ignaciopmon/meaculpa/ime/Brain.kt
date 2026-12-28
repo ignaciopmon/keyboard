@@ -53,7 +53,11 @@ class Brain private constructor(private val context: Context) {
     private val main = Handler(Looper.getMainLooper())
     private val folder = context.createDeviceProtectedStorageContext().filesDir
     private val loaded = HashMap<String, Dictionary>()
-    private var personalWords = HashMap<String, Int>()
+    private val personalWords = HashMap<String, Int>()
+    private val rejected = HashSet<String>()
+
+    /** Palabras cuya corrección se deshizo: no se vuelven a tocar. */
+    val untouchable: Set<String> get() = rejected
     private var personal: Dictionary? = null
     private var personalReady = false
     private val listeners = LinkedHashSet<() -> Unit>()
@@ -107,7 +111,10 @@ class Brain private constructor(private val context: Context) {
         runCatching {
             if (!personalFile.exists()) return
             val json = JSONObject(personalFile.readText())
-            for (word in json.keys()) personalWords[word] = json.getInt(word)
+            val words = json.getJSONObject("words")
+            for (word in words.keys()) personalWords[word] = words.getInt(word)
+            val list = json.getJSONArray("untouchable")
+            for (i in 0 until list.length()) rejected += list.getString(i)
         }.onFailure { Log.e(TAG, "No se pueden leer las palabras propias", it) }
         rebuildPersonal()
     }
@@ -127,14 +134,29 @@ class Brain private constructor(private val context: Context) {
         if (personalWords.size > 3000) personalWords.entries.removeAll { it.value < KEEP_AFTER }
         rebuildPersonal()
         publishSources()
-        val json = JSONObject(personalWords as Map<*, *>).toString()
+        savePersonal()
+    }
+
+    fun neverCorrect(word: String) {
+        loadPersonal()
+        if (!personalReady || !rejected.add(word.lowercase())) return
+        publishSources()
+        savePersonal()
+    }
+
+    private fun savePersonal() {
+        val json = JSONObject()
+            .put("words", JSONObject(personalWords as Map<*, *>))
+            .put("untouchable", JSONArray(rejected))
+            .toString()
         worker.execute { write(personalFile, json) }
     }
 
-    val personalCount get() = personalWords.count { it.value >= KEEP_AFTER }
+    val personalCount get() = (personalWords.filterValues { it >= KEEP_AFTER }.keys.map(String::lowercase) + rejected).toSet().size
 
     fun clearPersonal() {
         personalWords.clear()
+        rejected.clear()
         personal = null
         publishSources()
         worker.execute { personalFile.delete() }

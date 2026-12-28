@@ -118,7 +118,7 @@ class KeyboardController(
 
     private fun rebuildDecoder() {
         // El decodificador usa siempre tu puntería real, aunque las teclas no se muevan.
-        decoder = brain.sources.takeIf { it.isNotEmpty() }?.let { Decoder(profile.geometry(letters), it) }
+        decoder = brain.sources.takeIf { it.isNotEmpty() }?.let { Decoder(profile.geometry(letters), it, brain.untouchable) }
     }
 
     private fun turn(to: Page) {
@@ -212,4 +212,5 @@ class KeyboardController(
     private fun name(c: Char) = if (c == ' ') context.getString(R.string.space_name) else "«${c.lowercaseChar()}»"
 
     override fun onWordKept(word: String) = brain.keepWord(word)
+    override fun onCorrectionRejected(word: String) = brain.neverCorrect(word)
 }
