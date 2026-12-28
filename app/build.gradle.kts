@@ -23,6 +23,8 @@ android {
         versionCode = 2
         versionName = "1.1"
         testInstrumentationRunner = "androidx.test.runner.AndroidJUnitRunner"
+        // El motor de traducción pesa unos 15 MB por procesador. El emulador, solo con -PemuladorX86.
+        ndk.abiFilters += listOf("arm64-v8a", "armeabi-v7a") + if (project.hasProperty("emuladorX86")) listOf("x86_64") else emptyList()
     }
 
     signingConfigs {
@@ -44,10 +46,15 @@ android {
         release {
             isMinifyEnabled = true
             isShrinkResources = true
-            proguardFiles(getDefaultProguardFile("proguard-android-optimize.txt"))
+            proguardFiles(getDefaultProguardFile("proguard-android-optimize.txt"), "proguard-rules.pro")
             signingConfig = signingConfigs.findByName("own") ?: signingConfigs.getByName("debug")
         }
     }
+
+    // Comprimido, el APK baja de 29 MB a 14; instalado ocupa lo mismo.
+    packaging.jniLibs.useLegacyPackaging = true
+    // Las bibliotecas traen sus textos en ochenta idiomas.
+    androidResources.localeFilters += "es"
 
     compileOptions {
         sourceCompatibility = JavaVersion.VERSION_17
@@ -73,6 +80,10 @@ kotlin {
 
 dependencies {
     implementation("androidx.annotation:annotation:1.9.1")
+    // Con la versión fijada: proguard-rules.pro quita la telemetría por el nombre interno de cada clase.
+    implementation("com.google.mlkit:translate:17.0.3") {
+        exclude(group = "androidx.appcompat")
+    }
     testImplementation("junit:junit:4.13.2")
     testImplementation("org.robolectric:robolectric:4.18.1")
 }
