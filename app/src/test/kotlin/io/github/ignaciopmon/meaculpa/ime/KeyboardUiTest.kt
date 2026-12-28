@@ -356,7 +356,7 @@ class KeyboardUiTest : KeyboardController.Host {
         val saved = file.readText()
         assertTrue(saved, "iPhono" in saved)
         assertTrue(saved, "ekane" !in saved)
-        assertEquals(1, brain.personalCount)
+        assertEquals(1, brain.ownWords().size)
     }
 
     // --- Aspecto ------------------------------------------------------------------------------------

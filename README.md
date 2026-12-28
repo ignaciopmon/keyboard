@@ -4,19 +4,19 @@ Un teclado para Android que se echa la culpa de tus erratas. Por fuera es como e
 
 La idea es de [TAI (@ta1yo1022)](https://x.com/ta1yo1022/status/2137180338984272371); el código es propio y está escrito desde cero. No tiene relación con Google ni con Gboard.
 
-![El teclado en claro y en oscuro, con los accesos, el portapapeles y el traductor](docs/teclado.png)
+![El teclado en claro y en oscuro, los accesos y el portapapeles](docs/teclado.png)
 
 ## Cómo aprende
 
 **De cada toque.** Las letras no se mueven, pero cada tecla responde donde de verdad la pulsas. Lo aprendido en una tecla ayuda a sus vecinas, y si cambias de postura (una mano, dos, tumbado) lo nota en pocas palabras.
 
-**De cada corrección.** Cuando borras una letra y pones otra vecina, entiende que tu dedo iba bien y que la tecla estaba mal puesta. También se fija en si te comes letras, las repites o las cambias de orden, y se vuelve más o menos atrevido al corregir según cuántas veces le das la razón. Lo que corriges a mano dos veces ya lo cambia solo.
+**De cada corrección.** Cuando borras una letra y pones otra vecina, entiende que tu dedo iba bien y que la tecla estaba mal puesta. También se fija en si te comes letras, las repites o las cambias de orden, y se vuelve más o menos atrevido al corregir según cuántas veces le das la razón. Lo que corriges a mano dos veces ya lo cambia solo (si lo que escribiste también es una palabra, a la cuarta).
 
 **De lo que escribes.** Sabe qué palabra suele seguir a cuáles en español, inglés y portugués, y le suma las que tú usas. Con eso decide los toques dudosos, corrige según la frase y propone la palabra siguiente.
 
 **Del entrenamiento.** Un minuto copiando frases, elegidas para tocar las teclas que peor conoce.
 
-Todo lo que ha apuntado se puede ver y quitar en la app («Lo que sé de cómo escribes»). Para que una sugerencia no vuelva a salir, mantenla pulsada.
+Las palabras y correcciones que ha apuntado se pueden ver y quitar en la app («Lo que sé de cómo escribes»). Para que una sugerencia no vuelva a salir, mantenla pulsada.
 
 ### Cuánto mejora
 
@@ -52,13 +52,14 @@ Lo que escribes se queda en el móvil. Se guarda, en el almacenamiento privado d
 
 - de los toques, medias y recuentos por tecla;
 - de las palabras, cuáles usas, cuál sueles poner detrás de cuál, qué corriges y qué rechazas, sin fechas ni dónde las escribiste;
+- los emojis y emoticonos recientes;
 - lo que copias, durante una hora, y lo que fijas.
 
-En contraseñas, en campos privados y en modo incógnito no se guarda nada. Todo se puede borrar desde la app, y no entra en las copias de seguridad de Android.
+En contraseñas, en campos privados y en modo incógnito no se guarda nada (el entrenamiento sí cuenta, pero solo apunta toques). Lo aprendido se puede borrar desde la app, y lo copiado, desde el panel del portapapeles. Nada de esto entra en las copias de seguridad de Android ni en el traspaso a otro móvil: si cambias de móvil, se empieza de cero.
 
 Permisos:
 
-- **Internet**: solo para bajar los idiomas del traductor cuando los pides. Traduce [ML Kit](https://developers.google.com/ml-kit/language/translation) dentro del móvil; sus estadísticas de uso se quitan al compilar (`app/proguard-rules.pro`).
+- **Internet** y ver el estado de la red: solo para bajar los idiomas del traductor cuando los pides, avisando si gastaría datos. Traduce [ML Kit](https://developers.google.com/ml-kit/language/translation) dentro del móvil; sus estadísticas de uso se quitan al compilar (`app/proguard-rules.pro`).
 - **Micrófono**: solo mientras dictas. El dictado lo hace el servicio de voz de tu móvil, que puede enviar el audio a su fabricante según cómo lo tengas configurado.
 
 ## Compilar
@@ -87,4 +88,4 @@ Sin configurar nada se firma con la clave de depuración de tu ordenador. Para q
 - Qué palabra sigue a cuál (`assets/context`): recuentos sacados de [OpenSubtitles](https://www.opensubtitles.org) a través de [OPUS](https://opus.nlpl.eu/OpenSubtitles-v2018.php) (Lison y Tiedemann, 2016) y de [Tatoeba](https://tatoeba.org) (CC BY 2.0 FR). Las frases de las pruebas (`frases-*.txt`) son de Tatoeba, en minúsculas y sin puntuación.
 - Lista de emojis de [googlefonts/emoji-metadata](https://github.com/googlefonts/emoji-metadata) (Apache 2.0) y sus nombres en español de [CLDR](https://cldr.unicode.org) (Unicode License V3).
 - Traducción: ML Kit de Google, sujeta a [sus condiciones](https://developers.google.com/ml-kit/terms).
-- Letra [Google Sans Flex](https://fonts.google.com/specimen/Google+Sans+Flex) (OFL 1.1) e iconos Material Symbols (Apache 2.0); las licencias están en `assets/licenses`.
+- Letra [Google Sans Flex](https://fonts.google.com/specimen/Google+Sans+Flex) (OFL 1.1) e iconos Material Symbols (Apache 2.0); las licencias están en `assets/licenses`, y la procedencia de los datos, en `Datos.txt`.

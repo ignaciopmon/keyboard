@@ -76,10 +76,16 @@ class Ui(val context: Context, val palette: Palette) {
         if (Build.VERSION.SDK_INT >= 28) isAccessibilityHeading = true
     }
 
+    private val switches = ArrayList<Pair<Switch, () -> Boolean>>()
+
+    /** Vuelve a leer lo que marca cada interruptor: desde el teclado también se cambian. */
+    fun readToggles() = switches.forEach { (switch, value) -> switch.isChecked = value() }
+
     @SuppressLint("UseSwitchCompatOrMaterialCode")
-    fun toggle(title: String, detail: String?, value: Boolean, onChange: (Boolean) -> Unit): View {
+    fun toggle(title: String, detail: String?, value: () -> Boolean, onChange: (Boolean) -> Unit): View {
         val switch = Switch(context).apply {
-            isChecked = value
+            switches += this to value
+            isChecked = value()
             val states = arrayOf(intArrayOf(android.R.attr.state_checked), intArrayOf())
             thumbTintList = ColorStateList(states, intArrayOf(palette.accent, palette.muted))
             trackTintList = ColorStateList(states, intArrayOf(alpha(palette.accent, 0.55f), alpha(palette.muted, 0.45f)))
@@ -116,8 +122,17 @@ class Ui(val context: Context, val palette: Palette) {
         }
     }
 
+    private val cardColor = mix(palette.background, palette.key, 0.55f)
+
+    /** Un trozo de tarjeta de los que van apilados: solo se redondean las puntas. */
+    fun slice(first: Boolean, last: Boolean) = rounded(cardColor, 0).apply {
+        val top = if (first) 20 * density else 0f
+        val bottom = if (last) 20 * density else 0f
+        cornerRadii = floatArrayOf(top, top, top, top, bottom, bottom, bottom, bottom)
+    }
+
     fun card(vararg children: View) = column().apply {
-        background = rounded(mix(palette.background, palette.key, 0.55f), 20)
+        background = rounded(cardColor, 20)
         clipToOutline = true
         children.forEach { addView(it, LinearLayout.LayoutParams(MATCH_PARENT, WRAP_CONTENT)) }
     }

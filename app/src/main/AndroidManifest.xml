@@ -80,7 +80,6 @@
         <receiver android:name="com.google.android.datatransport.runtime.scheduling.jobscheduling.AlarmManagerSchedulerBroadcastReceiver" tools:node="remove" />
         <!-- ML Kit arranca al abrir el traductor (MlKitTranslator), no con cada proceso. -->
         <provider android:name="com.google.mlkit.common.internal.MlKitInitProvider" android:authorities="${applicationId}.mlkitinitprovider" tools:node="remove" />
-        <provider android:name="androidx.startup.InitializationProvider" android:authorities="${applicationId}.androidx-startup" tools:node="remove" />
         <!-- Pantalla de errores de los Servicios de Google Play, que aquí no se usan. -->
         <activity android:name="com.google.android.gms.common.api.GoogleApiActivity" tools:node="remove" />
     </application>

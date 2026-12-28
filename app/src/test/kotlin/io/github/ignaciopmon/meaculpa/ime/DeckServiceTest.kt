@@ -17,6 +17,7 @@ import android.view.ViewGroup.LayoutParams.WRAP_CONTENT
 import android.view.inputmethod.BaseInputConnection
 import android.view.inputmethod.EditorInfo
 import io.github.ignaciopmon.meaculpa.R
+import io.github.ignaciopmon.meaculpa.app.TrainingActivity
 import org.junit.After
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
@@ -112,6 +113,26 @@ class DeckServiceTest {
         checkDocked()
         assertEquals(high, decor.height)
         assertFalse(service.onEvaluateFullscreenMode())
+    }
+
+    @Test fun `entrenar con las teclas grandes no descoloca el teclado a una mano`() {
+        val brain = Brain.get(service)
+        settings.hand = Hand.RIGHT
+        pass(600)
+        val narrow = brain.portrait.keyWidth
+        val training = Robolectric.buildActivity(TrainingActivity::class.java).setup()
+        pass(100)
+        assertTrue("${brain.portrait.keyWidth}", brain.portrait.keyWidth > narrow + 3)
+        // De vuelta a escribir: las teclas vuelven a ser las estrechas.
+        training.pause().stop()
+        start()
+        service.onStartInputView(service.currentInputEditorInfo, false)
+        pass(100)
+        assertEquals(narrow, brain.portrait.keyWidth, 0.1f)
+        // Y al seguir entrenando, las grandes.
+        training.start().resume()
+        pass(100)
+        assertTrue("${brain.portrait.keyWidth}", brain.portrait.keyWidth > narrow + 3)
     }
 
     @Test fun `lo aprendido se pasa al tamano nuevo de las teclas y vuelve`() {

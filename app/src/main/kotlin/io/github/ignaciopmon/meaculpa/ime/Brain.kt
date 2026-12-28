@@ -178,6 +178,9 @@ class Brain private constructor(private val context: Context) {
         // De lo que no es una palabra conocida no se apunta nada: podría ser cualquier cosa.
         if (!personalReady || !knows(word)) return
         habits.saw(word, Before(before.first.takeIf(::knows) ?: UNKNOWN, before.second?.takeIf(::knows)))
+        // Lo quitado de las sugerencias que se vuelve a usar deja de estar quitado.
+        val w = word.lowercase()
+        if (w in banned && (habits.words[w] ?: 0f) >= KEEP_AFTER) { banned -= w; savePersonal() }
         saveHabits()
     }
 
@@ -324,8 +327,6 @@ class Brain private constructor(private val context: Context) {
         habits.forgetFix(typed)
         saveHabits()
     }
-
-    val personalCount get() = (personalWords.filterValues { it >= KEEP_AFTER }.keys.map(String::lowercase) + rejected).toSet().size
 
     fun clearPersonal() {
         personalWords.clear()
