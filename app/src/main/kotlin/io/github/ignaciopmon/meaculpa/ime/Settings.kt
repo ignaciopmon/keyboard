@@ -2,6 +2,7 @@ package io.github.ignaciopmon.meaculpa.ime
 
 import android.content.Context
 import android.content.SharedPreferences
+import android.graphics.PointF
 import java.util.Locale
 import kotlin.properties.ReadWriteProperty
 import kotlin.reflect.KProperty
@@ -53,9 +54,26 @@ class Settings(context: Context) {
     var hand by choice("hand", Hand.entries, Hand.BOTH)
     /** Ancho del teclado a una mano, en tanto por ciento de la pantalla. */
     var handWidth: Int
-        get() = prefs.getInt("handWidth", 82).coerceIn(60, 92)
+        get() = prefs.getInt("handWidth", HAND_WIDTH).coerceIn(MIN_HAND_WIDTH, MAX_HAND_WIDTH)
         set(value) = prefs.edit().putInt("handWidth", value).apply()
+    /** La última mano usada: a la que se vuelve desde la tira. */
+    var lastHand by choice("lastHand", Hand.entries, Hand.RIGHT)
+    /** Aire entre las teclas y el borde de abajo, en dp. */
+    var lift: Int
+        get() = prefs.getInt("lift", 0).coerceIn(0, MAX_LIFT)
+        set(value) = prefs.edit().putInt("lift", value).apply()
     var floating by flag("floating", false)
+    /** Ancho del teclado flotante, en tanto por ciento del lado corto de la pantalla. */
+    var floatWidth: Int
+        get() = prefs.getInt("floatWidth", FLOAT_WIDTH).coerceIn(MIN_FLOAT_WIDTH, MAX_FLOAT_WIDTH)
+        set(value) = prefs.edit().putInt("floatWidth", value).apply()
+
+    /** Dónde flota en cada postura: qué parte del hueco libre le queda a la izquierda y qué parte encima. */
+    fun floatAt(landscape: Boolean) = PointF(
+        prefs.getFloat("floatX$landscape", 0.5f).coerceIn(0f, 1f), prefs.getFloat("floatY$landscape", 0.8f).coerceIn(0f, 1f),
+    )
+    fun setFloatAt(landscape: Boolean, x: Float, y: Float) =
+        prefs.edit().putFloat("floatX$landscape", x).putFloat("floatY$landscape", y).apply()
 
     // --- Portapapeles, traducción
     var clipboard by flag("clipboard", true)
@@ -100,6 +118,15 @@ class Settings(context: Context) {
         val LANGUAGES = listOf("es", "en", "pt")
         const val MIN_HEIGHT = 80
         const val MAX_HEIGHT = 130
+        const val HAND_WIDTH = 82
+        const val MIN_HAND_WIDTH = 60
+        const val MAX_HAND_WIDTH = 92
+        const val MAX_LIFT = 80
+        const val FLOAT_WIDTH = 78
+        const val MIN_FLOAT_WIDTH = 60
+        const val MAX_FLOAT_WIDTH = 96
+        /** Los que solo mueven o estiran el teclado: se aplican sin interrumpir lo que se escribe. */
+        val PLACING = setOf("height", "hand", "handWidth", "lastHand", "lift", "floating", "floatWidth", "floatXtrue", "floatYtrue", "floatXfalse", "floatYfalse")
         const val STRIP_SIZE = 4
     }
 }

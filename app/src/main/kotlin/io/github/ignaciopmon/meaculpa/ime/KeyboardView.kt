@@ -59,15 +59,36 @@ class KeyboardView(context: Context, palette: Palette) : View(context) {
     /** Sin bordes, solo se pinta el fondo de las teclas especiales. */
     var borders = true
         set(value) { if (field != value) { field = value; invalidate() } }
-    var heightPercent = 100
+    /** Con decimales, para seguir al dedo mientras se cambia de tamaño. */
+    var heightPercent = 100f
         set(value) { if (field != value) { field = value; requestLayout() } }
+
+    /**
+     * Ancho que tendría el teclado sin encoger, en píxeles: a una mano las teclas se estrechan pero
+     * las filas siguen igual de altas. Con 0, el suyo. Se cambia al medir a quien la contiene.
+     */
+    var fullWidth = 0
+        set(value) { if (field != value) { field = value; forceLayout() } }
+
+    /**
+     * Tamaño en dp del sitio de una letra (tecla y hueco), cada vez que cambia y ya se ha quedado
+     * quieto. Solo cuentan las páginas de letras, que son las que aprenden.
+     */
+    var onKeySize: ((widthDp: Float, heightDp: Float) -> Unit)? = null
+        set(value) { field = value; toldWidth = 0f; if (!isLayoutRequested) tellSize() }
+
+    /** Se está arrastrando o animando: todavía no es su tamaño definitivo. */
+    var moving = false
+        set(value) { if (field != value) { field = value; if (!value) requestLayout() } }
+    private var toldWidth = 0f
+    private var toldHeight = 0f
 
     fun dress(settings: Settings) {
         vibrate = settings.vibrate
         popups = settings.popups
         footprints = settings.footprints
         borders = settings.borders
-        heightPercent = settings.height
+        heightPercent = settings.height.toFloat()
         painter.molded = settings.molded
         painter.shape = settings.keyShape
         place()
@@ -102,23 +123,44 @@ class KeyboardView(context: Context, palette: Palette) : View(context) {
 
     private val sidePad get() = 1.9f * density
 
-    /** Alto de una fila: 1,6 veces el ancho de una letra, sin comerse la pantalla en móviles bajos. */
-    private fun rowHeight(width: Int): Float {
+    /**
+     * Alto de todas las filas con [width] píxeles de ancho. Cada una mide 1,6 veces el ancho de una
+     * letra, sin comerse la pantalla en móviles bajos ni con el móvil apaisado.
+     */
+    fun heightFor(width: Int): Float {
         val rows = targetGeometry?.layout?.rowCount ?: 4
         val screen = resources.configuration
         val landscape = screen.screenWidthDp > screen.screenHeightDp
-        val base = if (landscape) 42f * density
-        else min((width - 2 * sidePad) / 10f * 1.6f, min(66f, screen.screenHeightDp * 0.079f) * density)
-        return base * (if (rows > 4) 0.86f else 1f) * heightPercent / 100f
+        val most = if (landscape) 42f else min(66f, screen.screenHeightDp * 0.079f)
+        val base = min((width - 2 * sidePad) / 10f * 1.6f, most * density)
+        return rows * base * (if (rows > 4) 0.86f else 1f) * heightPercent / 100f
     }
 
     override fun onMeasure(widthSpec: Int, heightSpec: Int) {
         val width = MeasureSpec.getSize(widthSpec)
-        val wanted = (targetGeometry?.layout?.rowCount ?: 4) * rowHeight(width)
-        setMeasuredDimension(width, resolveSize(wanted.toInt(), heightSpec))
+        wanted = heightFor(if (fullWidth > 0) fullWidth else width).toInt()
+        setMeasuredDimension(width, resolveSize(wanted, heightSpec))
     }
 
+    /** El alto que pidió en la última medida; si no cabía, tiene menos. */
+    var wanted = 0
+        private set
+
     override fun onSizeChanged(w: Int, h: Int, oldw: Int, oldh: Int) = place()
+
+    // Aquí, y no en place(), porque al cambiar el número de filas se coloca antes de volver a medir.
+    override fun onLayout(changed: Boolean, l: Int, t: Int, r: Int, b: Int) = tellSize()
+
+    private fun tellSize() {
+        val listener = onKeySize ?: return
+        if (moving || width == 0 || targetGeometry?.layout?.keys?.any { it.id == "q" } != true) return
+        val w = painter.unitX / density
+        val h = painter.unitY / density
+        if (abs(w - toldWidth) < 0.05f && abs(h - toldHeight) < 0.05f) return
+        toldWidth = w
+        toldHeight = h
+        listener(w, h)
+    }
 
     private fun place() {
         val geometry = shownGeometry ?: return
@@ -144,7 +186,7 @@ class KeyboardView(context: Context, palette: Palette) : View(context) {
             shownGeometry = geometry
             place()
         }
-        if (rowsChanged) requestLayout()
+        if (rowsChanged) requestLayout() else if (!isLayoutRequested) tellSize()
     }
 
     /** Señala las teclas por las que se pide perdón. */
