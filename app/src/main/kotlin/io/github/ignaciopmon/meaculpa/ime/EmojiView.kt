@@ -541,7 +541,7 @@ class EmojiView(context: Context, private val palette: Palette, private val sett
             cell = min(44 * d, min((room.width - 4 * pad) / columns, (room.height - 4 * pad) / rows.size))
             val w = cell * columns + 2 * pad
             val h = cell * rows.size + 2 * pad
-            val x = (anchor.centerX() - cell / 2 - pad).coerceIn(pad, room.width - pad - w)
+            val x = (anchor.centerX() - cell / 2 - pad).coerceIn(pad, max(pad, room.width - pad - w))
             // Encima del dedo; si no cabe, donde quepa.
             val y = (anchor.top - h - 2 * d).coerceIn(pad, max(pad, room.height - pad - h))
             bubble.set(x, y, x + w, y + h)

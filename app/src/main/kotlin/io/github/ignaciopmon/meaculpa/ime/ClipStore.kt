@@ -226,6 +226,9 @@ class ClipChip(private val clips: ClipStore, private val desk: Desk, private val
 
     fun stop() = main.removeCallbacks(remove)
 
+    /** En otro campo ya no vienen a cuento las demás fichas: deshacer, no proponer una palabra… */
+    fun leaveOthers() { strip()?.let { if (chip !in it.chips) it.chips = emptyList() } }
+
     private fun paste(copied: Copied) {
         val text = copied.text ?: clips.read()
         remove.run()
