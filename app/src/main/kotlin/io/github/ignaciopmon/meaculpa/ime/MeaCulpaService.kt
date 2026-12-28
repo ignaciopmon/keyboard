@@ -227,6 +227,8 @@ class MeaCulpaService : InputMethodService(), KeyboardController.Host, StripView
         // Recién arrancado el proceso puede pedirse el teclado antes de saber para qué campo; en
         // cuanto se sepa, Android vuelve a llamar.
         if (info == null) return
+        // La app ya ha dado por escrito lo que se estaba oyendo, o lo ha enviado: no se escribe otra vez.
+        dictation.leave()
         if (painted != palette()) setInputView(onCreateInputView())
         // Al enviar un mensaje, al girar… se vuelve a empezar en el mismo campo: la traducción sigue abierta.
         val same = restarting || info === started
@@ -245,7 +247,8 @@ class MeaCulpaService : InputMethodService(), KeyboardController.Host, StripView
     }
 
     override fun onFinishInputView(finishingInput: Boolean) {
-        dictation.stop()
+        // Lo oído ya está en el campo. Si la app lo acaba de enviar, escribirlo otra vez lo devolvería.
+        dictation.leave()
         endTranslation()
         show(Place.KEYS)
         stage?.resizing = false
@@ -283,7 +286,8 @@ class MeaCulpaService : InputMethodService(), KeyboardController.Host, StripView
         (deck?.panel as? EditPanel)?.refresh()
         if (!isInputViewShown) return
         if (foreign) {
-            dictation.leave()
+            // Con el traductor, lo oído está en su barra: ahí se queda, sin que lo siguiente lo sustituya.
+            if (translation == null) dictation.leave() else dictation.stop()
             endEmojiSearch()
         }
         val open = translation
@@ -402,7 +406,11 @@ class MeaCulpaService : InputMethodService(), KeyboardController.Host, StripView
                 if (emojiSearch != null) return
                 deck?.keys?.enterAction = if (opened.field.text.isBlank()) EditorTarget.action(editor) else EnterAction.DONE
             }
-            override fun onFieldMoved() { if (emojiSearch == null) controller.cursorMoved(opened.field.cursor, false) }
+            override fun onFieldMoved() {
+                if (emojiSearch != null) return
+                dictation.leave()
+                controller.cursorMoved(opened.field.cursor, false)
+            }
             override fun onLanguages() = typeInBar()
             override fun onClosed() = endTranslation()
         }
@@ -426,6 +434,7 @@ class MeaCulpaService : InputMethodService(), KeyboardController.Host, StripView
 
     private fun endTranslation(write: Boolean = true) {
         val closed = translation ?: return
+        dictation.leave()
         translation = null
         closed.listener = null
         closed.finish(write)
@@ -440,7 +449,7 @@ class MeaCulpaService : InputMethodService(), KeyboardController.Host, StripView
         show(Place.KEYS)
         val bar = EmojiSearchBar(this, this, object : EmojiSearchBar.Listener {
             override fun onFound(emoji: String) = (translation?.field ?: target).commit(emoji)
-            override fun onClearSearch() { emojiSearch?.let { controller.redirect(it.field) } }
+            override fun onClearSearch() { dictation.leave(); emojiSearch?.let { controller.redirect(it.field) } }
             override fun onCloseSearch() = show(Place.EMOJI)
         })
         emojiSearch = bar
